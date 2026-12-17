@@ -9,7 +9,6 @@ from django.utils import timezone
 from apps.accounts.models import TradingConfiguration, User
 from apps.analytics.models import DailyPerformance
 from apps.strategies.models import Exchange, Strategy
-from apps.trading.engine import PaperTradingEngine
 from apps.trading.models import PriceSnapshot, Trade
 from apps.webhooks.models import TradingSignal, WebhookLog
 from apps.webhooks.services import process_tradingview_webhook
@@ -41,6 +40,7 @@ class Command(BaseCommand):
             TradingSignal.objects.filter(portfolio=portfolio).delete()
             WebhookLog.objects.filter(portfolio=portfolio).delete()
             DailyPerformance.objects.filter(portfolio=portfolio).delete()
+            PriceSnapshot.objects.all().delete()
             Strategy.objects.filter(portfolio=portfolio).delete()
             portfolio.initial_capital = Decimal("100000.00000000")
             portfolio.available_balance = Decimal("100000.00000000")
@@ -150,54 +150,163 @@ class Command(BaseCommand):
             dt = (now - timedelta(days=days)).replace(hour=hour, minute=minute, second=0, microsecond=0)
             return dt.isoformat()
 
-        # Sequence of realistic forward-test signals spanning 40 days
         events = [
-            # Trade 1: BTCUSDT Win (RSI_MACD_01)
-            {"strategy_id": "RSI_MACD_01", "symbol": "BTCUSDT", "exchange": "BINANCE", "timeframe": "15m", "action": "BUY", "price": 62400.0, "quantity": 0.1, "timestamp": ts_days_ago(38, 9, 15), "signal_id": "DEMO_01_BUY", "comment": "RSI oversold bounce"},
-            {"strategy_id": "RSI_MACD_01", "symbol": "BTCUSDT", "exchange": "BINANCE", "timeframe": "15m", "action": "SELL", "price": 64250.0, "quantity": 0.1, "timestamp": ts_days_ago(37, 14, 30), "signal_id": "DEMO_01_SELL", "comment": "MACD cross down"},
+            # Trade 1: BTCUSDT Win (RSI_MACD_01) with indicator_values
+            {
+                "strategy_id": "RSI_MACD_01", "symbol": "BTCUSDT", "exchange": "BINANCE", "timeframe": "15m",
+                "action": "BUY", "strategy_order_price": 62400.0, "close_price": 62385.0, "quantity": 0.1,
+                "timestamp": ts_days_ago(38, 9, 15), "signal_id": "DEMO_01_BUY", "order_id": "LongEntry_01",
+                "indicator_values": {"rsi": 34.2, "macd": 0.85, "ema_20": 62210.0, "atr": 310.5},
+                "risk_parameters": {"stop_loss": 60500.0, "take_profit": 66100.0, "risk_reward": 1.95},
+                "comment": "RSI oversold bounce",
+            },
+            {
+                "strategy_id": "RSI_MACD_01", "symbol": "BTCUSDT", "exchange": "BINANCE", "timeframe": "15m",
+                "action": "SELL", "strategy_order_price": 64250.0, "close_price": 64230.0, "quantity": 0.1,
+                "timestamp": ts_days_ago(37, 14, 30), "signal_id": "DEMO_01_SELL", "order_id": "LongExit_01",
+                "indicator_values": {"rsi": 73.1, "macd": -0.42},
+                "comment": "MACD cross down",
+            },
 
-            # Trade 2: ETHUSDT Short Win (RSI_MACD_01)
-            {"strategy_id": "RSI_MACD_01", "symbol": "ETHUSDT", "exchange": "BINANCE", "timeframe": "15m", "action": "SHORT", "price": 3480.0, "quantity": 1.5, "timestamp": ts_days_ago(32, 11, 0), "signal_id": "DEMO_02_SHORT", "comment": "Overbought rejection"},
-            {"strategy_id": "RSI_MACD_01", "symbol": "ETHUSDT", "exchange": "BINANCE", "timeframe": "15m", "action": "COVER", "price": 3340.0, "quantity": 1.5, "timestamp": ts_days_ago(31, 16, 45), "signal_id": "DEMO_02_COVER", "comment": "Target reached"},
+            # Trade 2: ETHUSDT Short Win
+            {
+                "strategy_id": "RSI_MACD_01", "symbol": "ETHUSDT", "exchange": "BINANCE", "timeframe": "15m",
+                "action": "SHORT", "strategy_order_price": 3480.0, "close_price": 3482.5, "quantity": 1.5,
+                "timestamp": ts_days_ago(32, 11, 0), "signal_id": "DEMO_02_SHORT",
+                "indicator_values": {"rsi": 76.4, "ema_20": 3450.0},
+                "comment": "Overbought rejection",
+            },
+            {
+                "strategy_id": "RSI_MACD_01", "symbol": "ETHUSDT", "exchange": "BINANCE", "timeframe": "15m",
+                "action": "COVER", "strategy_order_price": 3340.0, "quantity": 1.5,
+                "timestamp": ts_days_ago(31, 16, 45), "signal_id": "DEMO_02_COVER",
+                "comment": "Target reached",
+            },
 
-            # Trade 3: SOLUSDT Loss (EMA_TREND_02)
-            {"strategy_id": "EMA_TREND_02", "symbol": "SOLUSDT", "exchange": "BINANCE", "timeframe": "1h", "action": "BUY", "price": 172.5, "quantity": 25.0, "timestamp": ts_days_ago(26, 8, 0), "signal_id": "DEMO_03_BUY", "comment": "EMA 9/21 bull cross"},
-            {"strategy_id": "EMA_TREND_02", "symbol": "SOLUSDT", "exchange": "BINANCE", "timeframe": "1h", "action": "SELL", "price": 166.8, "quantity": 25.0, "timestamp": ts_days_ago(25, 13, 15), "signal_id": "DEMO_03_SELL", "comment": "Stop exit"},
+            # Trade 3: SOLUSDT Loss
+            {
+                "strategy_id": "EMA_TREND_02", "symbol": "SOLUSDT", "exchange": "BINANCE", "timeframe": "1h",
+                "action": "BUY", "execution_price": 172.5, "quantity": 25.0,
+                "timestamp": ts_days_ago(26, 8, 0), "signal_id": "DEMO_03_BUY",
+                "indicator_values": {"ema_9": 172.1, "ema_21": 171.8, "adx": 24.6},
+                "comment": "EMA 9/21 bull cross",
+            },
+            {
+                "strategy_id": "EMA_TREND_02", "symbol": "SOLUSDT", "exchange": "BINANCE", "timeframe": "1h",
+                "action": "SELL", "execution_price": 166.8, "quantity": 25.0,
+                "timestamp": ts_days_ago(25, 13, 15), "signal_id": "DEMO_03_SELL",
+                "comment": "Stop exit",
+            },
 
-            # Trade 4: NVDA Partial Exit -> Full Close Win (VWAP_REV_03)
-            {"strategy_id": "VWAP_REV_03", "symbol": "NVDA", "exchange": "NASDAQ", "timeframe": "4h", "action": "BUY", "price": 134.2, "quantity": 40.0, "timestamp": ts_days_ago(20, 14, 30), "signal_id": "DEMO_04_BUY", "comment": "VWAP -2SD bounce"},
-            {"strategy_id": "VWAP_REV_03", "symbol": "NVDA", "exchange": "NASDAQ", "timeframe": "4h", "action": "SELL", "price": 139.0, "quantity": 20.0, "timestamp": ts_days_ago(18, 15, 0), "signal_id": "DEMO_04_PARTIAL", "comment": "Scale out 50% at VWAP"},
-            {"strategy_id": "VWAP_REV_03", "symbol": "NVDA", "exchange": "NASDAQ", "timeframe": "4h", "action": "CLOSE", "price": 142.4, "quantity": 20.0, "timestamp": ts_days_ago(17, 19, 30), "signal_id": "DEMO_04_CLOSE", "comment": "Final target hit"},
+            # Trade 4: NVDA Partial Exit -> Full Close Win
+            {
+                "strategy_id": "VWAP_REV_03", "symbol": "NVDA", "exchange": "NASDAQ", "timeframe": "4h",
+                "action": "BUY", "strategy_order_price": 134.2, "quantity": 40.0,
+                "timestamp": ts_days_ago(20, 14, 30), "signal_id": "DEMO_04_BUY",
+                "indicator_values": {"vwap": 136.8, "z_score": -2.1},
+                "market_session": "regular",
+                "comment": "VWAP -2SD bounce",
+            },
+            {
+                "strategy_id": "VWAP_REV_03", "symbol": "NVDA", "exchange": "NASDAQ", "timeframe": "4h",
+                "action": "SELL", "strategy_order_price": 139.0, "quantity": 20.0,
+                "timestamp": ts_days_ago(18, 15, 0), "signal_id": "DEMO_04_PARTIAL",
+                "comment": "Scale out 50% at VWAP",
+            },
+            {
+                "strategy_id": "VWAP_REV_03", "symbol": "NVDA", "exchange": "NASDAQ", "timeframe": "4h",
+                "action": "CLOSE", "execution_price": 142.4, "quantity": 20.0,
+                "timestamp": ts_days_ago(17, 19, 30), "signal_id": "DEMO_04_CLOSE",
+                "comment": "Final target hit",
+            },
 
-            # Trade 5: BTCUSDT Loss (RSI_MACD_01)
-            {"strategy_id": "RSI_MACD_01", "symbol": "BTCUSDT", "exchange": "BINANCE", "timeframe": "15m", "action": "BUY", "price": 66100.0, "quantity": 0.08, "timestamp": ts_days_ago(12, 10, 0), "signal_id": "DEMO_05_BUY", "comment": "False breakout"},
-            {"strategy_id": "RSI_MACD_01", "symbol": "BTCUSDT", "exchange": "BINANCE", "timeframe": "15m", "action": "SELL", "price": 65150.0, "quantity": 0.08, "timestamp": ts_days_ago(12, 17, 20), "signal_id": "DEMO_05_SELL", "comment": "Trend invalidated"},
+            # Trade 5: BTCUSDT Loss
+            {
+                "strategy_id": "RSI_MACD_01", "symbol": "BTCUSDT", "exchange": "BINANCE", "timeframe": "15m",
+                "action": "BUY", "strategy_order_price": 66100.0, "quantity": 0.08,
+                "timestamp": ts_days_ago(12, 10, 0), "signal_id": "DEMO_05_BUY",
+                "comment": "False breakout",
+            },
+            {
+                "strategy_id": "RSI_MACD_01", "symbol": "BTCUSDT", "exchange": "BINANCE", "timeframe": "15m",
+                "action": "SELL", "strategy_order_price": 65150.0, "quantity": 0.08,
+                "timestamp": ts_days_ago(12, 17, 20), "signal_id": "DEMO_05_SELL",
+                "comment": "Trend invalidated",
+            },
 
-            # Trade 6: AAPL Short Win (VWAP_REV_03)
-            {"strategy_id": "VWAP_REV_03", "symbol": "AAPL", "exchange": "NASDAQ", "timeframe": "4h", "action": "SHORT", "price": 236.0, "quantity": 20.0, "timestamp": ts_days_ago(7, 15, 0), "signal_id": "DEMO_06_SHORT", "comment": "Upper band rejection"},
-            {"strategy_id": "VWAP_REV_03", "symbol": "AAPL", "exchange": "NASDAQ", "timeframe": "4h", "action": "COVER", "price": 229.5, "quantity": 20.0, "timestamp": ts_days_ago(6, 18, 0), "signal_id": "DEMO_06_COVER", "comment": "Covered at mean"},
+            # Trade 6: AAPL Short Win
+            {
+                "strategy_id": "VWAP_REV_03", "symbol": "AAPL", "exchange": "NASDAQ", "timeframe": "4h",
+                "action": "SHORT", "strategy_order_price": 236.0, "quantity": 20.0,
+                "timestamp": ts_days_ago(7, 15, 0), "signal_id": "DEMO_06_SHORT",
+                "comment": "Upper band rejection",
+            },
+            {
+                "strategy_id": "VWAP_REV_03", "symbol": "AAPL", "exchange": "NASDAQ", "timeframe": "4h",
+                "action": "COVER", "strategy_order_price": 229.5, "quantity": 20.0,
+                "timestamp": ts_days_ago(6, 18, 0), "signal_id": "DEMO_06_COVER",
+                "comment": "Covered at mean",
+            },
 
-            # Trade 7: ETHUSDT Win (EMA_TREND_02)
-            {"strategy_id": "EMA_TREND_02", "symbol": "ETHUSDT", "exchange": "BINANCE", "timeframe": "1h", "action": "BUY", "price": 3280.0, "quantity": 1.2, "timestamp": ts_days_ago(3, 9, 30), "signal_id": "DEMO_07_BUY", "comment": "Trend continuation"},
-            {"strategy_id": "EMA_TREND_02", "symbol": "ETHUSDT", "exchange": "BINANCE", "timeframe": "1h", "action": "SELL", "price": 3445.0, "quantity": 1.2, "timestamp": ts_days_ago(2, 20, 15), "signal_id": "DEMO_07_SELL", "comment": "Trailing exit"},
+            # Trade 7: ETHUSDT Win
+            {
+                "strategy_id": "EMA_TREND_02", "symbol": "ETHUSDT", "exchange": "BINANCE", "timeframe": "1h",
+                "action": "BUY", "strategy_order_price": 3280.0, "quantity": 1.2,
+                "timestamp": ts_days_ago(3, 9, 30), "signal_id": "DEMO_07_BUY",
+                "comment": "Trend continuation",
+            },
+            {
+                "strategy_id": "EMA_TREND_02", "symbol": "ETHUSDT", "exchange": "BINANCE", "timeframe": "1h",
+                "action": "SELL", "strategy_order_price": 3445.0, "quantity": 1.2,
+                "timestamp": ts_days_ago(2, 20, 15), "signal_id": "DEMO_07_SELL",
+                "comment": "Trailing exit",
+            },
 
             # Open Position 1: BTCUSDT LONG (RSI_MACD_01)
-            {"strategy_id": "RSI_MACD_01", "symbol": "BTCUSDT", "exchange": "BINANCE", "timeframe": "15m", "action": "BUY", "price": 67500.5, "quantity": 0.08, "timestamp": ts_days_ago(1, 10, 30), "signal_id": "DEMO_OPEN_BTC", "comment": "Fresh bullish impulse"},
+            {
+                "strategy_id": "RSI_MACD_01", "symbol": "BTCUSDT", "exchange": "BINANCE", "timeframe": "15m",
+                "action": "BUY", "strategy_order_price": 67500.5, "close_price": 67492.0, "quantity": 0.08,
+                "timestamp": ts_days_ago(1, 10, 30), "signal_id": "DEMO_OPEN_BTC",
+                "indicator_values": {"rsi": 58.4, "macd": 14.2, "ema_20": 67120.0, "atr": 420.0},
+                "regime_tag": "trending_bull",
+                "comment": "Fresh bullish impulse",
+            },
 
-            # Open Position 2: SOLUSDT LONG (EMA_TREND_02)
-            {"strategy_id": "EMA_TREND_02", "symbol": "SOLUSDT", "exchange": "BINANCE", "timeframe": "1h", "action": "BUY", "price": 178.4, "quantity": 20.0, "timestamp": ts_days_ago(0, 4, 0), "signal_id": "DEMO_OPEN_SOL", "comment": "Breakout retest"},
+            # Open Position 2: SOLUSDT LONG (EMA_TREND_02) - left without subsequent price update to demonstrate STALE badge
+            {
+                "strategy_id": "EMA_TREND_02", "symbol": "SOLUSDT", "exchange": "BINANCE", "timeframe": "1h",
+                "action": "BUY", "strategy_order_price": 178.4, "quantity": 20.0,
+                "timestamp": ts_days_ago(0, 4, 0), "signal_id": "DEMO_OPEN_SOL",
+                "indicator_values": {"ema_9": 178.2, "ema_21": 176.9},
+                "comment": "Breakout retest",
+            },
 
-            # Duplicate, Unmatched, and Invalid signal demonstrations
-            {"strategy_id": "RSI_MACD_01", "symbol": "BTCUSDT", "exchange": "BINANCE", "timeframe": "15m", "action": "BUY", "price": 67500.5, "quantity": 0.08, "timestamp": ts_days_ago(1, 10, 31), "signal_id": "DEMO_OPEN_BTC", "comment": "Duplicate retry from TV"},
-            {"strategy_id": "EMA_TREND_02", "symbol": "BTCUSDT", "exchange": "BINANCE", "timeframe": "1h", "action": "SELL", "price": 67900.0, "quantity": 0.05, "timestamp": ts_days_ago(0, 6, 0), "signal_id": "DEMO_UNMATCHED_SELL", "comment": "Unmatched sell test"},
-            {"strategy_id": "RSI_MACD_01", "symbol": "ETHUSDT", "action": "INVALID_ACTION", "price": 3400.0, "signal_id": "DEMO_INVALID_01"},
+            # Duplicate, Unmatched, Missing Price (REQUIRES_REVIEW), and Invalid signal demonstrations
+            {
+                "strategy_id": "RSI_MACD_01", "symbol": "BTCUSDT", "exchange": "BINANCE", "timeframe": "15m",
+                "action": "BUY", "strategy_order_price": 67500.5, "quantity": 0.08,
+                "timestamp": ts_days_ago(1, 10, 31), "signal_id": "DEMO_OPEN_BTC",
+                "comment": "Duplicate retry from TV",
+            },
+            {
+                "strategy_id": "EMA_TREND_02", "symbol": "BTCUSDT", "exchange": "BINANCE", "timeframe": "1h",
+                "action": "SELL", "strategy_order_price": 67900.0, "quantity": 0.05,
+                "timestamp": ts_days_ago(0, 6, 0), "signal_id": "DEMO_UNMATCHED_SELL",
+                "comment": "Unmatched sell test (updates BTCUSDT TV PriceSnapshot cleanly)",
+            },
+            {
+                "strategy_id": "RSI_MACD_01", "symbol": "ETHUSDT", "exchange": "BINANCE", "timeframe": "15m",
+                "action": "BUY", "close_price": 3410.0, "quantity": 0.5,
+                "timestamp": ts_days_ago(0, 7, 0), "signal_id": "DEMO_REVIEW_NO_EXEC_PX",
+                "comment": "Only close_price sent while candle-close simulation is disabled",
+            },
+            {
+                "strategy_id": "RSI_MACD_01", "symbol": "ETHUSDT", "action": "INVALID_ACTION",
+                "strategy_order_price": 3400.0, "signal_id": "DEMO_INVALID_01",
+            },
         ]
 
         for ev in events:
             send_webhook(ev)
 
-        # Update latest market price snapshots for open positions so Unrealized P&L is visible
-        PaperTradingEngine.update_market_price(portfolio, "BTCUSDT", "BINANCE", Decimal("68120.00"), source="WEBHOOK", check_sl_tp=False)
-        PaperTradingEngine.update_market_price(portfolio, "SOLUSDT", "BINANCE", Decimal("181.25"), source="WEBHOOK", check_sl_tp=False)
-
-        self.stdout.write(self.style.SUCCESS("Demonstration dataset seeded cleanly via real webhook pipeline."))
+        self.stdout.write(self.style.SUCCESS("Demonstration dataset seeded cleanly via real TradingView webhook pipeline."))

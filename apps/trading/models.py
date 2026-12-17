@@ -19,12 +19,10 @@ def generate_execution_id() -> str:
 
 
 class PriceSnapshot(models.Model):
-    """Latest known price for a (symbol, exchange) updated via webhooks or manual input."""
+    """Latest TradingView webhook price snapshot for a (symbol, exchange)."""
 
     SOURCE_CHOICES = [
         ("WEBHOOK", "TradingView Webhook"),
-        ("MANUAL", "Manual Price Update"),
-        ("IMPORT", "Imported Snapshot"),
     ]
 
     symbol = models.CharField(max_length=32, db_index=True)
@@ -36,8 +34,17 @@ class PriceSnapshot(models.Model):
         blank=True,
         related_name="price_snapshots",
     )
+    signal = models.ForeignKey(
+        "webhooks.TradingSignal",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="price_snapshots",
+    )
     price = models.DecimalField(max_digits=20, decimal_places=8)
     source = models.CharField(max_length=16, choices=SOURCE_CHOICES, default="WEBHOOK")
+    source_field = models.CharField(max_length=64, blank=True)
+    tradingview_timestamp = models.DateTimeField(null=True, blank=True)
     recorded_at = models.DateTimeField(default=timezone.now, db_index=True)
 
     class Meta:
@@ -101,7 +108,7 @@ class Trade(models.Model):
         max_length=8, choices=DIRECTION_CHOICES, default="LONG", db_index=True
     )
 
-    # Entry Information
+    # Entry Information (with explicit price-source provenance)
     entry_price = models.DecimalField(max_digits=20, decimal_places=8)
     entry_quantity = models.DecimalField(max_digits=20, decimal_places=8)
     remaining_quantity = models.DecimalField(max_digits=20, decimal_places=8)
@@ -109,6 +116,11 @@ class Trade(models.Model):
     entry_signal_type = models.CharField(max_length=16, default="BUY")
     entry_order_type = models.CharField(max_length=24, default="MARKET")
     entry_execution_price = models.DecimalField(max_digits=20, decimal_places=8)
+    entry_price_source = models.CharField(max_length=64, blank=True)
+    entry_execution_policy = models.CharField(max_length=32, blank=True)
+    entry_signal_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    entry_candle_close_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    entry_strategy_fill_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
     entry_fees = models.DecimalField(
         max_digits=20, decimal_places=8, default=Decimal("0.00000000")
     )
@@ -123,7 +135,7 @@ class Trade(models.Model):
     )
     entry_comments = models.TextField(blank=True)
 
-    # Exit Information
+    # Exit Information (with explicit price-source provenance)
     exit_price = models.DecimalField(
         max_digits=20, decimal_places=8, null=True, blank=True
     )
@@ -136,6 +148,11 @@ class Trade(models.Model):
     exit_execution_price = models.DecimalField(
         max_digits=20, decimal_places=8, null=True, blank=True
     )
+    exit_price_source = models.CharField(max_length=64, blank=True)
+    exit_execution_policy = models.CharField(max_length=32, blank=True)
+    exit_signal_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    exit_candle_close_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    exit_strategy_fill_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
     exit_fees = models.DecimalField(
         max_digits=20, decimal_places=8, default=Decimal("0.00000000")
     )
@@ -191,6 +208,11 @@ class Trade(models.Model):
         max_digits=20, decimal_places=8, null=True, blank=True
     )
 
+    # Indicator & Custom Metadata from TradingView
+    indicator_values = models.JSONField(default=dict)
+    risk_parameters = models.JSONField(default=dict)
+    custom_parameters = models.JSONField(default=dict)
+
     # Trade Status
     status = models.CharField(
         max_length=24, choices=STATUS_CHOICES, default="OPEN", db_index=True
@@ -244,10 +266,13 @@ class Trade(models.Model):
         ratio = self.remaining_quantity / self.entry_quantity
         return (self.invested_capital * ratio).quantize(Decimal("0.00000001"))
 
-    def compute_unrealized_pnl(self, latest_price: Decimal | None) -> tuple[Decimal, Decimal]:
-        """Return (unrealized_pnl, unrealized_pnl_pct) for remaining open quantity."""
+    def compute_unrealized_pnl(self, latest_price: Decimal | None) -> tuple[Decimal | None, Decimal | None]:
+        """
+        Return (unrealized_pnl, unrealized_pnl_pct) for remaining open quantity.
+        Returns (None, None) when no valid TradingView webhook price exists.
+        """
         if latest_price is None or self.remaining_quantity <= 0:
-            return Decimal("0.00000000"), Decimal("0.0000")
+            return None, None
         if self.direction == "LONG":
             gross_unrealized = (latest_price - self.entry_execution_price) * self.remaining_quantity
         else:
@@ -312,6 +337,11 @@ class TradeExecution(models.Model):
     action = models.CharField(max_length=16)
     price = models.DecimalField(max_digits=20, decimal_places=8)
     execution_price = models.DecimalField(max_digits=20, decimal_places=8)
+    price_source_field = models.CharField(max_length=64, blank=True)
+    execution_policy = models.CharField(max_length=32, blank=True)
+    signal_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    candle_close_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    strategy_fill_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
     quantity = models.DecimalField(max_digits=20, decimal_places=8)
     fees = models.DecimalField(
         max_digits=20, decimal_places=8, default=Decimal("0.00000000")
@@ -329,6 +359,7 @@ class TradeExecution(models.Model):
         max_digits=20, decimal_places=8, default=Decimal("0.00000000")
     )
     notes = models.TextField(blank=True)
+    tradingview_timestamp = models.DateTimeField(null=True, blank=True)
     executed_at = models.DateTimeField(default=timezone.now, db_index=True)
     created_at = models.DateTimeField(default=timezone.now)
 

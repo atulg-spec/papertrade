@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Trading Signals — PaperLab{% endblock %}
+{% block title %}Signal Data Explorer — PaperLab{% endblock %}
 {% block content %}
 <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6 pb-4 border-b border-[#E5E5E5]">
   <div>
-    <h1 class="text-xl font-semibold tracking-tight">Trading Signals &amp; Webhook Logs</h1>
-    <p class="text-xs text-[#777777] mt-1">Audit every incoming TradingView alert independently of trade creation.</p>
+    <h1 class="text-xl font-semibold tracking-tight">TradingView Signal Explorer &amp; Logs</h1>
+    <p class="text-xs text-[#737373] mt-1">Audit every incoming TradingView alert, extracted parameters, price provenance, and raw JSON.</p>
   </div>
   <div class="flex items-center gap-2">
     <a href="?tab=signals" class="{% if tab != 'logs' %}btn-primary{% else %}btn-secondary{% endif %}">Signals ({{ status_counts.total }})</a>
@@ -13,30 +13,34 @@
 </div>
 
 <!-- Signal Status Summary -->
-<div class="grid grid-cols-2 sm:grid-cols-6 gap-3 mb-6">
+<div class="grid grid-cols-2 sm:grid-cols-7 gap-3 mb-6">
   <div class="card p-3.5">
-    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Total Signals</div>
+    <div class="text-[10px] uppercase tracking-wider text-[#737373]">Total</div>
     <div class="text-base font-semibold font-mono-num mt-1">{{ status_counts.total }}</div>
   </div>
   <div class="card p-3.5">
-    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Processed</div>
-    <div class="text-base font-semibold font-mono-num mt-1">{{ status_counts.processed }}</div>
+    <div class="text-[10px] uppercase tracking-wider text-[#737373]">Processed</div>
+    <div class="text-base font-semibold font-mono-num mt-1 pnl-profit">{{ status_counts.processed }}</div>
   </div>
   <div class="card p-3.5">
-    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Duplicate</div>
+    <div class="text-[10px] uppercase tracking-wider text-[#737373]">Requires Review</div>
+    <div class="text-base font-semibold font-mono-num mt-1 text-[#D97706]">{{ status_counts.requires_review }}</div>
+  </div>
+  <div class="card p-3.5">
+    <div class="text-[10px] uppercase tracking-wider text-[#737373]">Duplicate</div>
     <div class="text-base font-semibold font-mono-num mt-1">{{ status_counts.duplicate }}</div>
   </div>
   <div class="card p-3.5">
-    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Unmatched</div>
-    <div class="text-base font-semibold font-mono-num mt-1">{{ status_counts.unmatched }}</div>
+    <div class="text-[10px] uppercase tracking-wider text-[#737373]">Unmatched</div>
+    <div class="text-base font-semibold font-mono-num mt-1 text-[#EA580C]">{{ status_counts.unmatched }}</div>
   </div>
   <div class="card p-3.5">
-    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Rejected</div>
-    <div class="text-base font-semibold font-mono-num mt-1">{{ status_counts.rejected }}</div>
+    <div class="text-[10px] uppercase tracking-wider text-[#737373]">Rejected</div>
+    <div class="text-base font-semibold font-mono-num mt-1 pnl-loss">{{ status_counts.rejected }}</div>
   </div>
   <div class="card p-3.5">
-    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Invalid / Failed</div>
-    <div class="text-base font-semibold font-mono-num mt-1">{{ status_counts.invalid }}</div>
+    <div class="text-[10px] uppercase tracking-wider text-[#737373]">Invalid / Failed</div>
+    <div class="text-base font-semibold font-mono-num mt-1 pnl-loss">{{ status_counts.invalid }}</div>
   </div>
 </div>
 
@@ -72,10 +76,10 @@
             {% else %}—{% endif %}
           </td>
           <td class="text-xs text-[#555555] max-w-xs truncate">{{ log.error_message|default:"OK" }}</td>
-          <td class="font-mono-num text-xs text-[#777777]">{{ log.received_at|date:"Y-m-d H:i:s" }}</td>
+          <td class="font-mono-num text-xs text-[#737373]">{{ log.received_at|date:"Y-m-d H:i:s" }}</td>
         </tr>
         {% empty %}
-        <tr><td colspan="9" class="text-center py-8 text-xs text-[#777777]">No webhook requests logged yet.</td></tr>
+        <tr><td colspan="9" class="text-center py-8 text-xs text-[#737373]">No webhook requests logged yet.</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -84,14 +88,15 @@
 {% else %}
 <form method="get" class="card p-4 mb-6 bg-[#F7F7F7] flex flex-wrap gap-3 items-end">
   <div class="flex-1 min-w-[180px]">
-    <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Search</label>
+    <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#737373] mb-1">Search</label>
     <input type="text" name="q" value="{{ filters.q }}" placeholder="Signal ID, symbol, error...">
   </div>
-  <div class="w-40">
-    <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Status</label>
+  <div class="w-44">
+    <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#737373] mb-1">Status</label>
     <select name="status">
       <option value="">All</option>
       <option value="PROCESSED" {% if filters.status == 'PROCESSED' %}selected{% endif %}>PROCESSED</option>
+      <option value="REQUIRES_REVIEW" {% if filters.status == 'REQUIRES_REVIEW' %}selected{% endif %}>REQUIRES_REVIEW</option>
       <option value="DUPLICATE" {% if filters.status == 'DUPLICATE' %}selected{% endif %}>DUPLICATE</option>
       <option value="UNMATCHED" {% if filters.status == 'UNMATCHED' %}selected{% endif %}>UNMATCHED</option>
       <option value="REJECTED" {% if filters.status == 'REJECTED' %}selected{% endif %}>REJECTED</option>
@@ -100,7 +105,7 @@
     </select>
   </div>
   <div class="w-32">
-    <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Action</label>
+    <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#737373] mb-1">Action</label>
     <select name="action">
       <option value="">All</option>
       <option value="BUY" {% if filters.action == 'BUY' %}selected{% endif %}>BUY</option>
@@ -111,7 +116,7 @@
     </select>
   </div>
   <div class="w-40">
-    <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Strategy</label>
+    <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#737373] mb-1">Strategy</label>
     <select name="strategy">
       <option value="">All</option>
       {% for s in strategies %}
@@ -133,7 +138,7 @@
           <th>Symbol / Exch</th>
           <th>TF</th>
           <th>Action</th>
-          <th>Price</th>
+          <th>Exec Price / Source</th>
           <th>TV Timestamp</th>
           <th>Received</th>
           <th>Status</th>
@@ -150,16 +155,31 @@
           <td class="text-xs">{{ sig.strategy_id_raw|default:"—" }}</td>
           <td>
             <span class="font-medium">{{ sig.symbol|default:"—" }}</span>
-            <span class="text-[11px] text-[#777777]">{{ sig.exchange }}</span>
+            <span class="text-[11px] text-[#737373]">{{ sig.exchange }}</span>
           </td>
           <td class="font-mono-num text-xs">{{ sig.timeframe|default:"—" }}</td>
           <td>
-            {% if sig.action == 'BUY' %}<span class="badge-buy">BUY</span>{% else %}<span class="badge-sell">{{ sig.action|default:"—" }}</span>{% endif %}
+            {% if sig.action == 'BUY' or sig.action == 'COVER' %}<span class="badge-buy">{{ sig.action }}</span>
+            {% elif sig.action == 'SELL' or sig.action == 'SHORT' %}<span class="badge-sell">{{ sig.action }}</span>
+            {% else %}<span class="badge-neutral">{{ sig.action|default:"—" }}</span>{% endif %}
           </td>
-          <td class="font-mono-num text-xs">{{ sig.signal_price|default:"Fallback" }}</td>
-          <td class="font-mono-num text-xs text-[#777777]">{{ sig.tradingview_timestamp|date:"M d H:i:s"|default:"—" }}</td>
-          <td class="font-mono-num text-xs text-[#777777]">{{ sig.received_timestamp|date:"M d H:i:s" }}</td>
-          <td><span class="{% if sig.processing_status == 'PROCESSED' %}badge-buy{% else %}badge-neutral{% endif %}">{{ sig.processing_status }}</span></td>
+          <td class="font-mono-num text-xs">
+            {% if sig.selected_execution_price %}
+              <div>{{ sig.selected_execution_price|floatformat:2 }}</div>
+              <div class="text-[10px] text-[#737373]">{{ sig.price_source_field }}</div>
+            {% elif sig.signal_price %}
+              <div>{{ sig.signal_price|floatformat:2 }}</div>
+              <div class="text-[10px] text-[#737373]">signal_price</div>
+            {% else %}—{% endif %}
+          </td>
+          <td class="font-mono-num text-xs text-[#737373]">{{ sig.tradingview_timestamp|date:"M d H:i:s"|default:"Not supplied" }}</td>
+          <td class="font-mono-num text-xs text-[#737373]">{{ sig.received_timestamp|date:"M d H:i:s" }}</td>
+          <td>
+            {% if sig.processing_status == 'PROCESSED' %}<span class="badge-buy">PROCESSED</span>
+            {% elif sig.processing_status == 'REQUIRES_REVIEW' %}<span class="badge-pending">REQUIRES_REVIEW</span>
+            {% elif sig.processing_status == 'DUPLICATE' or sig.processing_status == 'UNMATCHED' %}<span class="badge-warning">{{ sig.processing_status }}</span>
+            {% else %}<span class="badge-sell">{{ sig.processing_status }}</span>{% endif %}
+          </td>
           <td class="font-mono-num text-xs">
             {% if sig.linked_trade %}
             <a href="{% url 'trading:trade_detail' sig.linked_trade.trade_id %}" class="underline">{{ sig.linked_trade.trade_id }}</a>
@@ -168,14 +188,14 @@
           <td class="text-xs text-[#555555] max-w-xs truncate" title="{{ sig.error_message }}">{{ sig.error_message|default:"—" }}</td>
         </tr>
         {% empty %}
-        <tr><td colspan="11" class="text-center py-8 text-xs text-[#777777]">No trading signals recorded yet.</td></tr>
+        <tr><td colspan="11" class="text-center py-8 text-xs text-[#737373]">No trading signals recorded yet.</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
   {% if page_obj.paginator.num_pages > 1 %}
   <div class="px-5 py-3 border-t border-[#E5E5E5] flex items-center justify-between text-xs">
-    <span class="text-[#777777]">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    <span class="text-[#737373]">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
     <div class="flex gap-2">
       {% if page_obj.has_previous %}
       <a href="?page={{ page_obj.previous_page_number }}&status={{ filters.status }}&action={{ filters.action }}&strategy={{ filters.strategy }}&q={{ filters.q }}" class="btn-secondary py-1 px-2.5">Previous</a>

@@ -1,3 +1,4 @@
+import json
 from decimal import Decimal
 from django.contrib import messages
 from django.contrib.auth import login, logout
@@ -9,7 +10,7 @@ from django.views.decorators.http import require_POST
 from apps.accounts.forms import GeneralSettingsForm, LoginForm, RegisterForm
 from apps.accounts.models import TradingConfiguration
 from apps.analytics.models import DailyPerformance
-from apps.trading.models import PriceSnapshot, Trade
+from apps.trading.models import Trade
 from apps.webhooks.models import TradingSignal, WebhookLog
 
 
@@ -61,11 +62,24 @@ def settings_view(request):
 
             config.require_webhook_secret = form.cleaned_data["require_webhook_secret"]
             config.auto_create_strategy = form.cleaned_data["auto_create_strategy"]
-            config.allow_fallback_price = form.cleaned_data["allow_fallback_price"]
             config.auto_trigger_sl_tp = form.cleaned_data["auto_trigger_sl_tp"]
+
+            config.entry_price_policy = form.cleaned_data["entry_price_policy"]
+            config.exit_price_policy = form.cleaned_data["exit_price_policy"]
+            config.entry_price_priority = form.cleaned_data["entry_price_priority_text"]
+            config.exit_price_priority = form.cleaned_data["exit_price_priority_text"]
+            config.permitted_price_sources = form.cleaned_data["permitted_price_sources"]
+            config.allow_candle_close_execution = form.cleaned_data["allow_candle_close_execution"]
+            config.quantity_source = form.cleaned_data["quantity_source"]
+            config.timestamp_source = form.cleaned_data["timestamp_source"]
+            config.missing_price_behavior = form.cleaned_data["missing_price_behavior"]
+            config.stale_price_minutes = form.cleaned_data["stale_price_minutes"]
+            config.default_commission_pct = form.cleaned_data["default_commission_pct"]
+            config.default_slippage_pct = form.cleaned_data["default_slippage_pct"]
+            config.custom_field_mapping = form.cleaned_data["custom_field_mapping_json"]
             config.save()
 
-            messages.success(request, "General settings updated.")
+            messages.success(request, "Workspace and TradingView data configuration saved.")
             return redirect("accounts:settings")
     else:
         form = GeneralSettingsForm(
@@ -75,8 +89,20 @@ def settings_view(request):
                 "default_currency": portfolio.currency,
                 "require_webhook_secret": config.require_webhook_secret,
                 "auto_create_strategy": config.auto_create_strategy,
-                "allow_fallback_price": config.allow_fallback_price,
                 "auto_trigger_sl_tp": config.auto_trigger_sl_tp,
+                "entry_price_policy": config.entry_price_policy,
+                "exit_price_policy": config.exit_price_policy,
+                "entry_price_priority_text": ", ".join(config.entry_price_priority or []),
+                "exit_price_priority_text": ", ".join(config.exit_price_priority or []),
+                "permitted_price_sources": config.permitted_price_sources or [],
+                "allow_candle_close_execution": config.allow_candle_close_execution,
+                "quantity_source": config.quantity_source,
+                "timestamp_source": config.timestamp_source,
+                "missing_price_behavior": config.missing_price_behavior,
+                "stale_price_minutes": config.stale_price_minutes,
+                "default_commission_pct": config.default_commission_pct,
+                "default_slippage_pct": config.default_slippage_pct,
+                "custom_field_mapping_json": json.dumps(config.custom_field_mapping or {}, indent=2),
             }
         )
 

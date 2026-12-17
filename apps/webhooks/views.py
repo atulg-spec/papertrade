@@ -18,10 +18,12 @@ from apps.webhooks.services import process_tradingview_webhook
 PINE_SCRIPT_TEMPLATE = """//@version=5
 strategy("PaperLab Webhook Strategy", overlay=true, default_qty_type=strategy.percent_of_equity, default_qty_value=10)
 
-// Example RSI + EMA indicator logic
+// Indicator calculations exported in webhook metadata
 rsiVal = ta.rsi(close, 14)
 fastEma = ta.ema(close, 9)
 slowEma = ta.ema(close, 21)
+[macdLine, macdSig, macdHist] = ta.macd(close, 12, 26, 9)
+atrVal = ta.atr(14)
 
 longCond = ta.crossover(fastEma, slowEma) and rsiVal < 70
 exitLongCond = ta.crossunder(fastEma, slowEma) or rsiVal > 78
@@ -29,23 +31,29 @@ shortCond = ta.crossunder(fastEma, slowEma) and rsiVal > 30
 exitShortCond = ta.crossover(fastEma, slowEma) or rsiVal < 22
 
 strategyId = "RSI_MACD_01"
-tf = timeframe.period
 
 buildPayload(act, pos, prevPos, qty, msg) =>
     '{"strategy_id":"' + strategyId +
     '","strategy_name":"RSI MACD Strategy"' +
-    ',"indicator":"RSI + EMA"' +
+    ',"indicator":"RSI + EMA + MACD"' +
     ',"symbol":"' + syminfo.ticker +
     '","exchange":"' + syminfo.prefix +
-    '","timeframe":"' + tf +
+    '","timeframe":"' + timeframe.period +
     '","action":"' + act +
-    '","price":' + str.tostring(close) +
+    '","strategy_order_price":{{strategy.order.price}}' +
+    ',"close_price":' + str.tostring(close) +
     ',"quantity":' + str.tostring(qty) +
     ',"timestamp":"{{timenow}}"' +
     ',"signal_id":"' + strategyId + '_' + syminfo.ticker + '_' + act + '_' + str.tostring(timenow) + '"' +
+    ',"order_id":"{{strategy.order.id}}"' +
     ',"market_position":"' + pos +
     '","previous_market_position":"' + prevPos +
-    '","comment":"' + msg + '"}'
+    '","indicator_values":{"rsi":' + str.tostring(math.round(rsiVal, 2)) +
+    ',"macd":' + str.tostring(math.round(macdLine, 4)) +
+    ',"ema_9":' + str.tostring(math.round(fastEma, 4)) +
+    ',"ema_21":' + str.tostring(math.round(slowEma, 4)) +
+    ',"atr":' + str.tostring(math.round(atrVal, 4)) +
+    '},"comment":"' + msg + '"}'
 
 if (longCond and strategy.position_size == 0)
     strategy.entry("Long", strategy.long, alert_message=buildPayload("BUY", "long", "flat", 0.01, "Bullish crossover"))
@@ -105,6 +113,7 @@ def signals_log_view(request):
     status_counts = {
         "total": TradingSignal.objects.filter(portfolio=portfolio).count(),
         "processed": TradingSignal.objects.filter(portfolio=portfolio, processing_status="PROCESSED").count(),
+        "requires_review": TradingSignal.objects.filter(portfolio=portfolio, processing_status="REQUIRES_REVIEW").count(),
         "duplicate": TradingSignal.objects.filter(portfolio=portfolio, processing_status="DUPLICATE").count(),
         "unmatched": TradingSignal.objects.filter(portfolio=portfolio, processing_status="UNMATCHED").count(),
         "rejected": TradingSignal.objects.filter(portfolio=portfolio, processing_status="REJECTED").count(),
@@ -180,12 +189,24 @@ def webhook_config_view(request):
             "exchange": "BINANCE",
             "timeframe": "15m",
             "action": "BUY",
-            "price": 67500.50,
+            "strategy_order_price": 67500.50,
+            "close_price": 67490.00,
             "quantity": 0.01,
-            "timestamp": "2026-12-16T10:30:00Z",
+            "timestamp": "2026-12-17T10:30:00Z",
             "signal_id": "BTC_BUY_TEST_001",
+            "order_id": "LongEntry_01",
             "market_position": "long",
             "previous_market_position": "flat",
+            "indicator_values": {
+                "rsi": 62.5,
+                "macd": 1.25,
+                "ema_20": 67500.5,
+                "atr": 145.2,
+            },
+            "risk_parameters": {
+                "stop_loss": 66500.0,
+                "take_profit": 69500.0,
+            },
             "comment": "RSI bullish crossover",
         },
         indent=2,
@@ -199,10 +220,12 @@ def webhook_config_view(request):
             "exchange": "BINANCE",
             "timeframe": "15m",
             "action": "SELL",
-            "price": 68200.00,
+            "strategy_order_price": 68200.00,
+            "close_price": 68185.00,
             "quantity": 0.01,
-            "timestamp": "2026-12-16T11:45:00Z",
+            "timestamp": "2026-12-17T11:45:00Z",
             "signal_id": "BTC_SELL_TEST_001",
+            "order_id": "LongExit_01",
             "market_position": "flat",
             "previous_market_position": "long",
             "comment": "RSI bearish crossover",
@@ -216,10 +239,10 @@ def webhook_config_view(request):
             "exchange": "BINANCE",
             "timeframe": "15m",
             "action": "CLOSE",
-            "price": 68050.00,
+            "execution_price": 68050.00,
             "signal_id": "BTC_CLOSE_TEST_001",
             "previous_market_position": "long",
-            "comment": "Manual or indicator flat close",
+            "comment": "Indicator flat close",
         },
         indent=2,
     )
@@ -230,7 +253,7 @@ def webhook_config_view(request):
             "exchange": "BINANCE",
             "timeframe": "15m",
             "action": "SHORT",
-            "price": 3450.00,
+            "strategy_order_price": 3450.00,
             "quantity": 0.25,
             "signal_id": "ETH_SHORT_TEST_001",
             "comment": "Bearish breakdown",
@@ -244,7 +267,7 @@ def webhook_config_view(request):
             "exchange": "BINANCE",
             "timeframe": "15m",
             "action": "COVER",
-            "price": 3380.00,
+            "strategy_order_price": 3380.00,
             "quantity": 0.25,
             "signal_id": "ETH_COVER_TEST_001",
             "comment": "Cover short at target",

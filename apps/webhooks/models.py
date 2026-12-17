@@ -3,11 +3,12 @@ from django.utils import timezone
 
 
 class TradingSignal(models.Model):
-    """Independent record of every parsed signal received, regardless of trade creation."""
+    """Independent record of every TradingView webhook signal with full parameter capture."""
 
     STATUS_CHOICES = [
         ("PROCESSED", "Processed"),
         ("DUPLICATE", "Duplicate"),
+        ("REQUIRES_REVIEW", "Requires Review"),
         ("INVALID", "Invalid"),
         ("REJECTED", "Rejected"),
         ("UNMATCHED", "Unmatched"),
@@ -28,32 +29,98 @@ class TradingSignal(models.Model):
         blank=True,
         related_name="signals",
     )
+
+    # A. Instrument Information
+    symbol = models.CharField(max_length=32, blank=True, db_index=True)
+    ticker = models.CharField(max_length=32, blank=True)
+    exchange = models.CharField(max_length=32, blank=True)
+    market = models.CharField(max_length=64, blank=True)
+    asset_class = models.CharField(max_length=32, blank=True)
+    currency = models.CharField(max_length=16, blank=True)
+    base_currency = models.CharField(max_length=16, blank=True)
+    quote_currency = models.CharField(max_length=16, blank=True)
+    trading_pair = models.CharField(max_length=64, blank=True)
+    contract_type = models.CharField(max_length=32, blank=True)
+    instrument_id = models.CharField(max_length=64, blank=True)
+
+    # B. Signal Information
+    action = models.CharField(max_length=24, blank=True, db_index=True)
+    signal_type = models.CharField(max_length=32, blank=True)
     signal_id = models.CharField(max_length=128, blank=True, db_index=True)
+    alert_id = models.CharField(max_length=128, blank=True)
     idempotency_key = models.CharField(max_length=128, blank=True, db_index=True)
     strategy_id_raw = models.CharField(max_length=128, blank=True)
-    symbol = models.CharField(max_length=32, blank=True, db_index=True)
-    exchange = models.CharField(max_length=32, blank=True)
+    strategy_name = models.CharField(max_length=150, blank=True)
+    indicator_name = models.CharField(max_length=150, blank=True)
+    indicator_version = models.CharField(max_length=32, blank=True)
+    strategy_version = models.CharField(max_length=32, blank=True)
     timeframe = models.CharField(max_length=16, blank=True)
-    action = models.CharField(max_length=24, blank=True, db_index=True)
-
-    signal_price = models.DecimalField(
-        max_digits=20, decimal_places=8, null=True, blank=True
-    )
-    signal_quantity = models.DecimalField(
-        max_digits=20, decimal_places=8, null=True, blank=True
-    )
-    market_position = models.CharField(max_length=24, blank=True)
-    previous_market_position = models.CharField(max_length=24, blank=True)
-    position_size = models.DecimalField(
-        max_digits=20, decimal_places=8, null=True, blank=True
-    )
+    interval = models.CharField(max_length=16, blank=True)
+    chart_timeframe = models.CharField(max_length=16, blank=True)
     comment = models.TextField(blank=True)
+    signal_description = models.TextField(blank=True)
 
     tradingview_timestamp = models.DateTimeField(null=True, blank=True)
+    bar_timestamp = models.DateTimeField(null=True, blank=True)
     received_timestamp = models.DateTimeField(default=timezone.now, db_index=True)
 
+    # C. Price Information (kept strictly distinct)
+    signal_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    current_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    close_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    open_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    high_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    low_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    entry_price_payload = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    exit_price_payload = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    order_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    execution_price_payload = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    bid_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    ask_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    previous_close = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    average_position_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    stop_loss_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    take_profit_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    trailing_stop_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+
+    # Selected execution price & policy audit
+    selected_execution_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    price_source_field = models.CharField(max_length=64, blank=True)
+    execution_policy_used = models.CharField(max_length=32, blank=True)
+    price_data = models.JSONField(default=dict)
+
+    # D. Position Information
+    signal_quantity = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    contracts = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    market_position = models.CharField(max_length=24, blank=True)
+    previous_market_position = models.CharField(max_length=24, blank=True)
+    position_size = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    previous_position_size = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    current_position_size = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    position_direction = models.CharField(max_length=16, blank=True)
+    position_average_price = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    position_value_payload = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    leverage = models.DecimalField(max_digits=10, decimal_places=4, null=True, blank=True)
+    margin_payload = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+
+    # E. Order Information
+    order_id = models.CharField(max_length=128, blank=True)
+    order_name = models.CharField(max_length=128, blank=True)
+    order_comment = models.TextField(blank=True)
+    order_action = models.CharField(max_length=24, blank=True)
+    order_type = models.CharField(max_length=32, blank=True)
+    order_contracts = models.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    order_status = models.CharField(max_length=32, blank=True)
+    order_fill_info = models.JSONField(default=dict)
+
+    # F. Flexible JSON Metadata (Indicator Values, Risk Params, Unknown Custom Params)
+    indicator_values = models.JSONField(default=dict)
+    risk_parameters = models.JSONField(default=dict)
+    custom_parameters = models.JSONField(default=dict)
+
+    # Processing & Linkage
     processing_status = models.CharField(
-        max_length=16, choices=STATUS_CHOICES, default="INVALID", db_index=True
+        max_length=24, choices=STATUS_CHOICES, default="INVALID", db_index=True
     )
     linked_trade = models.ForeignKey(
         "trading.Trade",

@@ -70,14 +70,14 @@
       <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Losing Trades</dt><dd class="font-mono-num text-[#666666]">{{ analytics.basic.losing_trades }}</dd></div>
       <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Win Rate</dt><dd class="font-mono-num font-semibold">{% if analytics.basic.win_rate is not None %}{{ analytics.basic.win_rate|floatformat:2 }}%{% else %}Insufficient data{% endif %}</dd></div>
       <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Loss Rate</dt><dd class="font-mono-num">{% if analytics.basic.loss_rate is not None %}{{ analytics.basic.loss_rate|floatformat:2 }}%{% else %}Insufficient data{% endif %}</dd></div>
-      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Net Profit</dt><dd class="font-mono-num font-semibold">{{ analytics.basic.net_profit|floatformat:2 }}</dd></div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Net Profit</dt><dd class="font-mono-num {% if analytics.basic.net_profit > 0 %}pnl-profit{% elif analytics.basic.net_profit < 0 %}pnl-loss{% else %}pnl-neutral{% endif %}">{% if analytics.basic.net_profit > 0 %}+{% endif %}{{ analytics.basic.net_profit|floatformat:2 }}</dd></div>
       <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Expectancy / Trade</dt><dd class="font-mono-num font-semibold">{% if analytics.basic.expectancy_per_trade is not None %}{{ analytics.basic.expectancy_per_trade|floatformat:2 }}{% else %}Insufficient data{% endif %}</dd></div>
-      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Gross Profit</dt><dd class="font-mono-num">+{{ analytics.basic.gross_profit|floatformat:2 }}</dd></div>
-      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Gross Loss</dt><dd class="font-mono-num text-[#666666]">{{ analytics.basic.gross_loss|floatformat:2 }}</dd></div>
-      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Average Winning Trade</dt><dd class="font-mono-num">{% if analytics.basic.avg_winning_trade is not None %}+{{ analytics.basic.avg_winning_trade|floatformat:2 }}{% else %}Insufficient data{% endif %}</dd></div>
-      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Average Losing Trade</dt><dd class="font-mono-num text-[#666666]">{% if analytics.basic.avg_losing_trade is not None %}{{ analytics.basic.avg_losing_trade|floatformat:2 }}{% else %}Insufficient data{% endif %}</dd></div>
-      <div class="flex justify-between py-1.5"><dt class="text-[#777777]">Largest Winning Trade</dt><dd class="font-mono-num">{% if analytics.basic.largest_winning_trade is not None %}+{{ analytics.basic.largest_winning_trade|floatformat:2 }}{% else %}Insufficient data{% endif %}</dd></div>
-      <div class="flex justify-between py-1.5"><dt class="text-[#777777]">Largest Losing Trade</dt><dd class="font-mono-num text-[#666666]">{% if analytics.basic.largest_losing_trade is not None %}{{ analytics.basic.largest_losing_trade|floatformat:2 }}{% else %}Insufficient data{% endif %}</dd></div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Gross Profit</dt><dd class="font-mono-num pnl-profit">+{{ analytics.basic.gross_profit|floatformat:2 }}</dd></div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Gross Loss</dt><dd class="font-mono-num pnl-loss">{{ analytics.basic.gross_loss|floatformat:2 }}</dd></div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Average Winning Trade</dt><dd class="font-mono-num pnl-profit">{% if analytics.basic.avg_winning_trade is not None %}+{{ analytics.basic.avg_winning_trade|floatformat:2 }}{% else %}Insufficient data{% endif %}</dd></div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Average Losing Trade</dt><dd class="font-mono-num pnl-loss">{% if analytics.basic.avg_losing_trade is not None %}{{ analytics.basic.avg_losing_trade|floatformat:2 }}{% else %}Insufficient data{% endif %}</dd></div>
+      <div class="flex justify-between py-1.5"><dt class="text-[#777777]">Largest Winning Trade</dt><dd class="font-mono-num pnl-profit">{% if analytics.basic.largest_winning_trade is not None %}+{{ analytics.basic.largest_winning_trade|floatformat:2 }}{% else %}Insufficient data{% endif %}</dd></div>
+      <div class="flex justify-between py-1.5"><dt class="text-[#777777]">Largest Losing Trade</dt><dd class="font-mono-num pnl-loss">{% if analytics.basic.largest_losing_trade is not None %}{{ analytics.basic.largest_losing_trade|floatformat:2 }}{% else %}Insufficient data{% endif %}</dd></div>
     </dl>
   </div>
 
@@ -124,7 +124,7 @@
       <thead><tr><th>Strategy</th><th>Trades</th><th>W / L</th><th>Win %</th><th>PF</th><th>Net P&amp;L</th></tr></thead>
       <tbody>
         {% for r in analytics.breakdowns.by_strategy %}
-        <tr><td class="font-medium">{{ r.label }}</td><td class="font-mono-num">{{ r.trades }}</td><td class="font-mono-num">{{ r.wins }} / {{ r.losses }}</td><td class="font-mono-num">{{ r.win_rate }}%</td><td class="font-mono-num">{{ r.profit_factor }}</td><td class="font-mono-num {% if r.net_pnl >= 0 %}pnl-profit{% else %}pnl-loss{% endif %}">{{ r.net_pnl|floatformat:2 }}</td></tr>
+        <tr><td class="font-medium">{{ r.label }}</td><td class="font-mono-num">{{ r.trades }}</td><td class="font-mono-num">{{ r.wins }} / {{ r.losses }}</td><td class="font-mono-num">{{ r.win_rate }}%</td><td class="font-mono-num">{{ r.profit_factor }}</td><td class="font-mono-num {% if r.net_pnl > 0 %}pnl-profit{% elif r.net_pnl < 0 %}pnl-loss{% else %}pnl-neutral{% endif %}">{{ r.net_pnl|floatformat:2 }}</td></tr>
         {% empty %}<tr><td colspan="6" class="text-center py-5 text-xs text-[#777777]">No data.</td></tr>{% endfor %}
       </tbody>
     </table>
@@ -136,7 +136,7 @@
       <thead><tr><th>Symbol</th><th>Trades</th><th>W / L</th><th>Win %</th><th>PF</th><th>Net P&amp;L</th></tr></thead>
       <tbody>
         {% for r in analytics.breakdowns.by_symbol %}
-        <tr><td class="font-medium">{{ r.label }}</td><td class="font-mono-num">{{ r.trades }}</td><td class="font-mono-num">{{ r.wins }} / {{ r.losses }}</td><td class="font-mono-num">{{ r.win_rate }}%</td><td class="font-mono-num">{{ r.profit_factor }}</td><td class="font-mono-num {% if r.net_pnl >= 0 %}pnl-profit{% else %}pnl-loss{% endif %}">{{ r.net_pnl|floatformat:2 }}</td></tr>
+        <tr><td class="font-medium">{{ r.label }}</td><td class="font-mono-num">{{ r.trades }}</td><td class="font-mono-num">{{ r.wins }} / {{ r.losses }}</td><td class="font-mono-num">{{ r.win_rate }}%</td><td class="font-mono-num">{{ r.profit_factor }}</td><td class="font-mono-num {% if r.net_pnl > 0 %}pnl-profit{% elif r.net_pnl < 0 %}pnl-loss{% else %}pnl-neutral{% endif %}">{{ r.net_pnl|floatformat:2 }}</td></tr>
         {% empty %}<tr><td colspan="6" class="text-center py-5 text-xs text-[#777777]">No data.</td></tr>{% endfor %}
       </tbody>
     </table>

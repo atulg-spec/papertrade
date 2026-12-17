@@ -37,7 +37,7 @@
   </div>
   <div class="card p-4">
     <div class="text-[10px] uppercase tracking-wider text-[#777777]">Net Profit</div>
-    <div class="text-lg font-semibold font-mono-num mt-1">{{ perf.basic.net_profit|floatformat:2 }}</div>
+    <div class="text-lg font-mono-num mt-1 {% if perf.basic.net_profit > 0 %}pnl-profit{% elif perf.basic.net_profit < 0 %}pnl-loss{% else %}pnl-neutral{% endif %}">{% if perf.basic.net_profit > 0 %}+{% endif %}{{ perf.basic.net_profit|floatformat:2 }}</div>
   </div>
   <div class="card p-4">
     <div class="text-[10px] uppercase tracking-wider text-[#777777]">Profit Factor</div>
@@ -88,7 +88,7 @@
             <td class="font-mono-num"><a href="{% url 'trading:trade_detail' t.trade_id %}" class="underline">{{ t.trade_id }}</a></td>
             <td>{{ t.symbol }}</td>
             <td>{% if t.direction == 'LONG' %}<span class="badge-buy">LONG</span>{% else %}<span class="badge-sell">SHORT</span>{% endif %}</td>
-            <td class="font-mono-num">{{ t.net_pnl|floatformat:2 }}</td>
+            <td class="font-mono-num {% if t.net_pnl > 0 %}pnl-profit{% elif t.net_pnl < 0 %}pnl-loss{% else %}pnl-neutral{% endif %}">{% if t.net_pnl > 0 %}+{% endif %}{{ t.net_pnl|floatformat:2 }}</td>
             <td><span class="badge-neutral">{{ t.status }}</span></td>
           </tr>
           {% empty %}

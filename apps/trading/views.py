@@ -1,16 +1,17 @@
 import csv
+import json
 from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db import transaction
 from django.db.models import DurationField, ExpressionWrapper, F, Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from apps.accounts.models import TradingConfiguration
 from apps.analytics.metrics import compute_open_positions_summary, resolve_date_range
 from apps.strategies.models import Strategy
 from apps.trading.engine import PaperTradingEngine
@@ -21,6 +22,7 @@ from apps.webhooks.models import TradingSignal, WebhookLog
 @login_required
 def open_positions_view(request):
     portfolio = request.user.get_active_portfolio()
+    config, _ = TradingConfiguration.objects.get_or_create(portfolio=portfolio)
     open_trades = list(
         Trade.objects.filter(
             portfolio=portfolio, status__in=["OPEN", "PARTIALLY_CLOSED"]
@@ -28,20 +30,22 @@ def open_positions_view(request):
         .select_related("strategy")
         .order_by("-entry_timestamp", "-id")
     )
-    summary = compute_open_positions_summary(open_trades)
-    distinct_pairs = sorted({(t.symbol, t.exchange) for t in open_trades})
-    recent_snapshots = PriceSnapshot.objects.all()[:10]
+    summary = compute_open_positions_summary(
+        open_trades, stale_minutes=config.stale_price_minutes
+    )
+    recent_snapshots = PriceSnapshot.objects.filter(source="WEBHOOK")[:10]
 
     return render(
         request,
         "trading/open_positions.html",
         {
             "portfolio": portfolio,
+            "config": config,
             "rows": summary["rows"],
             "total_invested": summary["total_invested"],
             "total_unrealized_pnl": summary["total_unrealized_pnl"],
             "missing_price_count": summary["missing_price_count"],
-            "distinct_pairs": distinct_pairs,
+            "stale_price_count": summary["stale_price_count"],
             "recent_snapshots": recent_snapshots,
         },
     )
@@ -50,38 +54,11 @@ def open_positions_view(request):
 @login_required
 @require_POST
 def update_price_view(request):
-    portfolio = request.user.get_active_portfolio()
-    symbol = request.POST.get("symbol", "").strip().upper()
-    exchange = request.POST.get("exchange", "BINANCE").strip().upper()
-    price_str = request.POST.get("price", "").strip()
-
-    if not symbol or not price_str:
-        messages.error(request, "Symbol and price are required.")
-        return redirect("trading:open_positions")
-
-    try:
-        price = Decimal(price_str)
-        if price <= 0:
-            raise ValueError("Price must be positive.")
-    except (InvalidOperation, ValueError):
-        messages.error(request, "Invalid price value.")
-        return redirect("trading:open_positions")
-
-    with transaction.atomic():
-        closed = PaperTradingEngine.update_market_price(
-            portfolio=portfolio,
-            symbol=symbol,
-            exchange=exchange,
-            price=price,
-            source="MANUAL",
-            check_sl_tp=True,
-        )
-
-    msg = f"Updated latest price for {exchange}:{symbol} to {price}."
-    if closed:
-        ids = ", ".join(t.trade_id for t in closed)
-        msg += f" Auto-triggered SL/TP on: {ids}."
-    messages.success(request, msg)
+    """Market prices must come exclusively from TradingView webhooks."""
+    messages.error(
+        request,
+        "Manual market price creation is disabled. TradingView webhooks are the sole authoritative source of market prices.",
+    )
     return redirect("trading:open_positions")
 
 
@@ -95,16 +72,16 @@ def manual_close_trade_view(request, pk: int):
     comments = request.POST.get("comments", "").strip()
 
     if not price_str:
-        latest = PaperTradingEngine.get_latest_price(trade.symbol, trade.exchange)
-        exit_price = latest if latest is not None else trade.entry_price
-    else:
-        try:
-            exit_price = Decimal(price_str)
-            if exit_price <= 0:
-                raise ValueError()
-        except (InvalidOperation, ValueError):
-            messages.error(request, "Exit price must be a positive number.")
-            return redirect("trading:open_positions")
+        messages.error(request, "An explicit exit price is required; the system will not assume or fabricate a price.")
+        return redirect("trading:open_positions")
+
+    try:
+        exit_price = Decimal(price_str)
+        if exit_price <= 0:
+            raise ValueError()
+    except (InvalidOperation, ValueError):
+        messages.error(request, "Exit price must be a positive number.")
+        return redirect("trading:open_positions")
 
     if qty_str:
         try:
@@ -117,15 +94,6 @@ def manual_close_trade_view(request, pk: int):
     else:
         qty = trade.remaining_quantity
 
-    PaperTradingEngine.update_market_price(
-        portfolio=portfolio,
-        symbol=trade.symbol,
-        exchange=trade.exchange,
-        price=exit_price,
-        source="MANUAL",
-        check_sl_tp=False,
-    )
-
     action = "SELL" if trade.direction == "LONG" else "COVER"
     res = PaperTradingEngine.close_trade_slice(
         portfolio=portfolio,
@@ -135,7 +103,9 @@ def manual_close_trade_view(request, pk: int):
         action=action,
         signal=None,
         exit_reason="MANUAL",
-        comments=comments or "Manual close from Open Positions",
+        comments=comments or "Manual exit from Open Positions",
+        price_source_field="manual_exit_input",
+        execution_policy="MANUAL",
     )
     if res.ok:
         messages.success(request, res.message)
@@ -298,9 +268,11 @@ def export_trades_csv_view(request):
             "Status",
             "Entry Price",
             "Entry Exec Price",
+            "Entry Price Source",
             "Entry Qty",
             "Exit Price",
             "Exit Exec Price",
+            "Exit Price Source",
             "Exit Qty",
             "Invested Capital",
             "Gross PnL",
@@ -330,9 +302,11 @@ def export_trades_csv_view(request):
                 t.status,
                 t.entry_price,
                 t.entry_execution_price,
+                t.entry_price_source,
                 t.entry_quantity,
                 t.exit_price or "",
                 t.exit_execution_price or "",
+                t.exit_price_source,
                 t.exit_quantity,
                 t.invested_capital,
                 t.gross_pnl,
@@ -366,13 +340,15 @@ def trade_detail_view(request, trade_id: str):
     linked_signals = list(
         TradingSignal.objects.filter(
             Q(id__in=signal_ids) | Q(linked_trade=trade)
-        ).order_by("received_timestamp")
+        ).order_by("received_timestamp", "id")
     )
     webhook_logs = list(
         WebhookLog.objects.filter(signal__in=linked_signals).order_by("-received_at")
     )
-    latest_price = PaperTradingEngine.get_latest_price(trade.symbol, trade.exchange)
+    latest_snap = PaperTradingEngine.get_latest_snapshot(trade.symbol, trade.exchange)
+    latest_price = latest_snap.price if latest_snap else None
     unrealized_pnl, unrealized_pct = trade.compute_unrealized_pnl(latest_price)
+    pretty_raw_payload = json.dumps(trade.raw_webhook_payload or {}, indent=2)
 
     return render(
         request,
@@ -382,8 +358,10 @@ def trade_detail_view(request, trade_id: str):
             "executions": executions,
             "linked_signals": linked_signals,
             "webhook_logs": webhook_logs,
+            "latest_snap": latest_snap,
             "latest_price": latest_price,
             "unrealized_pnl": unrealized_pnl,
             "unrealized_pct": unrealized_pct,
+            "pretty_raw_payload": pretty_raw_payload,
         },
     )

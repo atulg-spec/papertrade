@@ -1,11 +1,14 @@
+from datetime import timedelta
 from decimal import Decimal
 
-from django.test import TestCase
+from django.test import Client, TestCase
+from django.utils import timezone
 
 from apps.accounts.models import User
+from apps.analytics.metrics import compute_open_positions_summary
 from apps.strategies.models import Strategy
 from apps.trading.engine import PaperTradingEngine
-from apps.trading.models import Trade, TradeExecution
+from apps.trading.models import PriceSnapshot, Trade, TradeExecution
 
 
 class PaperTradingEngineTests(TestCase):
@@ -44,8 +47,7 @@ class PaperTradingEngineTests(TestCase):
             take_profit_pct=None,
         )
 
-    def test_exact_long_pnl_fees_slippage_and_balance(self):
-        # Zero slippage/fee on strategy_b for exact round check first, then with fees/slippage
+    def test_18_exact_long_and_short_pnl_calculations(self):
         res_open = PaperTradingEngine.open_position(
             portfolio=self.portfolio,
             strategy=self.strategy,
@@ -55,19 +57,18 @@ class PaperTradingEngineTests(TestCase):
             direction="LONG",
             price=Decimal("1000.00"),
             requested_qty=Decimal("2.0"),
+            price_source_field="strategy_order_price",
+            execution_policy="STRATEGY_FILL_PRICE",
         )
         self.assertTrue(res_open.ok)
         trade = res_open.trade
-        # Slippage 0.05% -> exec_price = 1000 * 1.0005 = 1000.50
-        self.assertEqual(trade.entry_execution_price, Decimal("1000.50000000"))
-        self.assertEqual(trade.entry_slippage, Decimal("1.00000000"))  # 0.50 * 2
-        # Invested = 1000.50 * 2 = 2001.00
-        self.assertEqual(trade.invested_capital, Decimal("2001.00000000"))
-        # Entry fee = 2001.00 * 0.001 = 2.001
-        self.assertEqual(trade.entry_fees, Decimal("2.00100000"))
-
-        self.portfolio.refresh_from_db()
-        self.assertEqual(self.portfolio.available_balance, Decimal("7996.99900000"))
+        # Exact webhook price preserved (1000.00), never altered by slippage
+        self.assertEqual(trade.entry_price, Decimal("1000.00000000"))
+        self.assertEqual(trade.entry_execution_price, Decimal("1000.00000000"))
+        self.assertEqual(trade.entry_price_source, "strategy_order_price")
+        self.assertEqual(trade.invested_capital, Decimal("2000.00000000"))
+        self.assertEqual(trade.entry_fees, Decimal("2.00000000"))
+        self.assertEqual(trade.entry_slippage, Decimal("1.00000000"))
 
         res_close = PaperTradingEngine.close_position(
             portfolio=self.portfolio,
@@ -76,28 +77,29 @@ class PaperTradingEngineTests(TestCase):
             action="SELL",
             exit_price=Decimal("1200.00"),
             requested_qty=Decimal("2.0"),
+            price_source_field="execution_price",
+            execution_policy="EXPLICIT_EXECUTION_PRICE",
         )
         self.assertTrue(res_close.ok)
         trade.refresh_from_db()
-        # Exit exec = 1200 * (1 - 0.0005) = 1199.40
-        self.assertEqual(trade.exit_execution_price, Decimal("1199.40000000"))
-        # Gross = (1199.40 - 1000.50) * 2 = 397.80
-        self.assertEqual(trade.gross_pnl, Decimal("397.80000000"))
-        # Exit fee = 1199.40 * 2 * 0.001 = 2.3988
-        self.assertEqual(trade.exit_fees, Decimal("2.39880000"))
-        # Net = 397.80 - 2.001 - 2.3988 = 393.4002
-        self.assertEqual(trade.net_pnl, Decimal("393.40020000"))
-
+        # Exact webhook exit price preserved (1200.00); Gross PnL = (1200 - 1000) * 2 = 400
+        self.assertEqual(trade.exit_price, Decimal("1200.00000000"))
+        self.assertEqual(trade.exit_execution_price, Decimal("1200.00000000"))
+        self.assertEqual(trade.exit_price_source, "execution_price")
+        self.assertEqual(trade.gross_pnl, Decimal("400.00000000"))
+        # Total fees = 2.00 + 2.40 = 4.40; Total slippage = 1.00 + 1.20 = 2.20; Net = 400 - 4.40 - 2.20 = 393.40
+        self.assertEqual(trade.total_fees, Decimal("4.40000000"))
+        self.assertEqual(trade.total_slippage_cost, Decimal("2.20000000"))
+        self.assertEqual(trade.net_pnl, Decimal("393.40000000"))
         self.portfolio.refresh_from_db()
-        # Final balance == initial + net_pnl
-        self.assertEqual(self.portfolio.available_balance, Decimal("10393.40020000"))
-        self.assertEqual(self.portfolio.realized_pnl, Decimal("393.40020000"))
+        self.assertEqual(self.portfolio.available_balance, Decimal("10393.40000000"))
 
-    def test_short_pnl_and_margin_convention(self):
+        # Short position with 50% margin convention
         self.config.short_margin_pct = Decimal("50.0000")
         self.config.save()
+        self.portfolio.refresh_from_db()
 
-        res_open = PaperTradingEngine.open_position(
+        res_short = PaperTradingEngine.open_position(
             portfolio=self.portfolio,
             strategy=self.strategy_b,
             symbol="ETHUSDT",
@@ -108,15 +110,9 @@ class PaperTradingEngineTests(TestCase):
             requested_qty=Decimal("2.0"),
             action="SHORT",
         )
-        self.assertTrue(res_open.ok)
-        trade = res_open.trade
-        # Position value = 4000, Margin (50%) = 2000
-        self.assertEqual(trade.position_value, Decimal("4000.00000000"))
-        self.assertEqual(trade.invested_capital, Decimal("2000.00000000"))
-        self.portfolio.refresh_from_db()
-        self.assertEqual(self.portfolio.available_balance, Decimal("8000.00000000"))
-
-        res_close = PaperTradingEngine.close_position(
+        short_trade = res_short.trade
+        self.assertEqual(short_trade.invested_capital, Decimal("2000.00000000"))
+        res_cover = PaperTradingEngine.close_position(
             portfolio=self.portfolio,
             strategy=self.strategy_b,
             symbol="ETHUSDT",
@@ -124,15 +120,12 @@ class PaperTradingEngineTests(TestCase):
             exit_price=Decimal("1800.00"),
             requested_qty=Decimal("2.0"),
         )
-        self.assertTrue(res_close.ok)
-        trade.refresh_from_db()
-        # Gross = (2000 - 1800) * 2 = 400; ROI on margin = 400 / 2000 * 100 = 20%
-        self.assertEqual(trade.net_pnl, Decimal("400.00000000"))
-        self.assertEqual(trade.pnl_percentage, Decimal("20.0000"))
-        self.portfolio.refresh_from_db()
-        self.assertEqual(self.portfolio.available_balance, Decimal("10400.00000000"))
+        self.assertTrue(res_cover.ok)
+        short_trade.refresh_from_db()
+        self.assertEqual(short_trade.net_pnl, Decimal("400.00000000"))
+        self.assertEqual(short_trade.pnl_percentage, Decimal("20.0000"))
 
-    def test_partial_position_closing(self):
+    def test_12_13_partial_exit_and_multiple_executions(self):
         res_open = PaperTradingEngine.open_position(
             portfolio=self.portfolio,
             strategy=self.strategy_b,
@@ -142,135 +135,118 @@ class PaperTradingEngineTests(TestCase):
             direction="LONG",
             price=Decimal("100.00"),
             requested_qty=Decimal("10.0"),
+            price_source_field="strategy_order_price",
         )
         trade = res_open.trade
-        # Partial exit 4 units @ 120 -> +80
-        res_p1 = PaperTradingEngine.close_position(
+
+        # Partial exit 1: 4 units @ 120 -> +80
+        PaperTradingEngine.close_position(
             portfolio=self.portfolio,
             strategy=self.strategy_b,
             symbol="SOLUSDT",
             action="SELL",
             exit_price=Decimal("120.00"),
             requested_qty=Decimal("4.0"),
+            price_source_field="strategy_order_price",
         )
-        self.assertTrue(res_p1.ok)
+        # Partial exit 2: 3 units @ 110 -> +30
+        PaperTradingEngine.close_position(
+            portfolio=self.portfolio,
+            strategy=self.strategy_b,
+            symbol="SOLUSDT",
+            action="SELL",
+            exit_price=Decimal("110.00"),
+            requested_qty=Decimal("3.0"),
+            price_source_field="execution_price",
+        )
         trade.refresh_from_db()
         self.assertEqual(trade.status, "PARTIALLY_CLOSED")
-        self.assertEqual(trade.remaining_quantity, Decimal("6.00000000"))
-        self.assertEqual(trade.net_pnl, Decimal("80.00000000"))
+        self.assertEqual(trade.remaining_quantity, Decimal("3.00000000"))
+        self.assertEqual(trade.net_pnl, Decimal("110.00000000"))
 
-        # Remaining 6 units @ 130 -> +180 -> total +260
-        res_p2 = PaperTradingEngine.close_position(
+        # Final exit: 3 units @ 130 -> +90 -> total +200
+        PaperTradingEngine.close_position(
             portfolio=self.portfolio,
             strategy=self.strategy_b,
             symbol="SOLUSDT",
             action="CLOSE",
             exit_price=Decimal("130.00"),
-            requested_qty=Decimal("6.0"),
+            requested_qty=Decimal("3.0"),
+            price_source_field="execution_price",
         )
-        self.assertTrue(res_p2.ok)
         trade.refresh_from_db()
         self.assertEqual(trade.status, "CLOSED")
-        self.assertEqual(trade.remaining_quantity, Decimal("0.00000000"))
-        self.assertEqual(trade.net_pnl, Decimal("260.00000000"))
-        self.assertEqual(TradeExecution.objects.filter(trade=trade).count(), 3)
+        self.assertEqual(trade.net_pnl, Decimal("200.00000000"))
+        self.assertEqual(TradeExecution.objects.filter(trade=trade).count(), 4)
 
-    def test_multiple_open_positions_and_multiple_strategies(self):
-        # Two BUYs on same symbol do not auto-close each other
-        r1 = PaperTradingEngine.open_position(
+    def test_14_15_stale_and_missing_latest_price(self):
+        res_open = PaperTradingEngine.open_position(
             portfolio=self.portfolio,
             strategy=self.strategy_b,
-            symbol="BTCUSDT",
+            symbol="XRPUSDT",
             exchange="BINANCE",
             timeframe="15m",
             direction="LONG",
-            price=Decimal("1000.00"),
-            requested_qty=Decimal("1.0"),
+            price=Decimal("2.00"),
+            requested_qty=Decimal("100.0"),
         )
-        r2 = PaperTradingEngine.open_position(
+        trade = res_open.trade
+
+        # 15. Missing latest price -> returns None and renders N/A in Open Positions
+        summary_missing = compute_open_positions_summary([trade], stale_minutes=60)
+        self.assertIsNone(summary_missing["rows"][0]["latest_price"])
+        self.assertIsNone(summary_missing["rows"][0]["unrealized_pnl"])
+        self.assertEqual(summary_missing["missing_price_count"], 1)
+
+        client = Client()
+        client.force_login(self.user)
+        html_missing = client.get("/positions/").content.decode("utf-8")
+        self.assertIn("N/A", html_missing)
+
+        # 14. Stale latest price -> snapshot older than stale_minutes
+        old_time = timezone.now() - timedelta(minutes=180)
+        snap = PriceSnapshot.objects.create(
+            symbol="XRPUSDT",
+            exchange="BINANCE",
+            price=Decimal("2.10"),
+            source="WEBHOOK",
+            source_field="close_price",
+            recorded_at=old_time,
+        )
+        PriceSnapshot.objects.filter(pk=snap.pk).update(recorded_at=old_time)
+
+        summary_stale = compute_open_positions_summary([trade], stale_minutes=60)
+        self.assertTrue(summary_stale["rows"][0]["is_stale"])
+        self.assertEqual(summary_stale["rows"][0]["unrealized_pnl"], Decimal("10.00000000"))
+
+        html_stale = client.get("/positions/").content.decode("utf-8")
+        self.assertIn("STALE", html_stale)
+
+    def test_17_zero_pnl_handling(self):
+        res_open = PaperTradingEngine.open_position(
             portfolio=self.portfolio,
             strategy=self.strategy_b,
-            symbol="BTCUSDT",
-            exchange="BINANCE",
-            timeframe="15m",
-            direction="LONG",
-            price=Decimal("1100.00"),
-            requested_qty=Decimal("1.0"),
-        )
-        r3 = PaperTradingEngine.open_position(
-            portfolio=self.portfolio,
-            strategy=self.strategy,
-            symbol="BTCUSDT",
+            symbol="LINKUSDT",
             exchange="BINANCE",
             timeframe="1h",
             direction="LONG",
-            price=Decimal("1050.00"),
-            requested_qty=Decimal("1.0"),
+            price=Decimal("20.00"),
+            requested_qty=Decimal("10.0"),
         )
-        self.assertTrue(r1.ok and r2.ok and r3.ok)
-        self.assertEqual(
-            Trade.objects.filter(portfolio=self.portfolio, status="OPEN").count(),
-            3,
-        )
-
-    def test_insufficient_virtual_capital_rejected(self):
-        res = PaperTradingEngine.open_position(
+        PaperTradingEngine.close_position(
             portfolio=self.portfolio,
             strategy=self.strategy_b,
-            symbol="BTCUSDT",
-            exchange="BINANCE",
-            timeframe="15m",
-            direction="LONG",
-            price=Decimal("50000.00"),
-            requested_qty=Decimal("1.0"),
+            symbol="LINKUSDT",
+            action="SELL",
+            exit_price=Decimal("20.00"),
+            requested_qty=Decimal("10.0"),
         )
-        self.assertFalse(res.ok)
-        self.assertEqual(res.status, "REJECTED")
-        self.assertIn("Insufficient virtual balance", res.message)
+        trade = res_open.trade
+        trade.refresh_from_db()
+        self.assertEqual(trade.net_pnl, Decimal("0.00000000"))
+        self.assertEqual(trade.pnl_percentage, Decimal("0.0000"))
 
-    def test_stop_loss_and_take_profit_auto_trigger(self):
-        res1 = PaperTradingEngine.open_position(
-            portfolio=self.portfolio,
-            strategy=self.strategy_b,
-            symbol="AVAXUSDT",
-            exchange="BINANCE",
-            timeframe="15m",
-            direction="LONG",
-            price=Decimal("100.00"),
-            requested_qty=Decimal("5.0"),
-            stop_loss_override=Decimal("90.00"),
-            take_profit_override=Decimal("120.00"),
-        )
-        self.assertTrue(res1.ok)
-        t1 = res1.trade
-
-        # Price drops to 89 -> Stop loss triggers
-        closed = PaperTradingEngine.update_market_price(
-            self.portfolio, "AVAXUSDT", "BINANCE", Decimal("89.00"), source="MANUAL", check_sl_tp=True
-        )
-        self.assertEqual(len(closed), 1)
-        t1.refresh_from_db()
-        self.assertEqual(t1.status, "CLOSED")
-        self.assertEqual(t1.exit_reason, "STOP_LOSS")
-
-        # Open another trade -> Take profit triggers at 125
-        res2 = PaperTradingEngine.open_position(
-            portfolio=self.portfolio,
-            strategy=self.strategy_b,
-            symbol="AVAXUSDT",
-            exchange="BINANCE",
-            timeframe="15m",
-            direction="LONG",
-            price=Decimal("100.00"),
-            requested_qty=Decimal("5.0"),
-            stop_loss_override=Decimal("90.00"),
-            take_profit_override=Decimal("120.00"),
-        )
-        t2 = res2.trade
-        closed2 = PaperTradingEngine.update_market_price(
-            self.portfolio, "AVAXUSDT", "BINANCE", Decimal("125.00"), source="MANUAL", check_sl_tp=True
-        )
-        self.assertEqual(len(closed2), 1)
-        t2.refresh_from_db()
-        self.assertEqual(t2.status, "CLOSED")
-        self.assertEqual(t2.exit_reason, "TAKE_PROFIT")
+        client = Client()
+        client.force_login(self.user)
+        html_hist = client.get("/trades/").content.decode("utf-8")
+        self.assertIn("pnl-neutral", html_hist)

@@ -1,26 +1,160 @@
 {% extends "base.html" %}
-{% block title %}Signal Inspector — PaperLab{% endblock %}
+{% block title %}Signal Explorer: {{ signal.signal_id|default:signal.id }} — PaperLab{% endblock %}
 {% block content %}
 <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6 pb-4 border-b border-[#E5E5E5]">
   <div>
-    <div class="flex items-center gap-2.5">
+    <div class="flex items-center gap-2.5 flex-wrap">
       <h1 class="text-xl font-semibold tracking-tight font-mono-num">{{ signal.signal_id|default:signal.id }}</h1>
-      <span class="{% if signal.processing_status == 'PROCESSED' %}badge-buy{% else %}badge-neutral{% endif %}">{{ signal.processing_status }}</span>
+      {% if signal.action == 'BUY' or signal.action == 'COVER' %}<span class="badge-buy">{{ signal.action }}</span>
+      {% elif signal.action == 'SELL' or signal.action == 'SHORT' %}<span class="badge-sell">{{ signal.action }}</span>
+      {% else %}<span class="badge-neutral">{{ signal.action }}</span>{% endif %}
+      {% if signal.processing_status == 'PROCESSED' %}<span class="badge-buy">PROCESSED</span>
+      {% elif signal.processing_status == 'REQUIRES_REVIEW' %}<span class="badge-pending">REQUIRES_REVIEW</span>
+      {% elif signal.processing_status == 'DUPLICATE' or signal.processing_status == 'UNMATCHED' %}<span class="badge-warning">{{ signal.processing_status }}</span>
+      {% else %}<span class="badge-sell">{{ signal.processing_status }}</span>{% endif %}
     </div>
-    <p class="text-xs text-[#777777] mt-1">Received {{ signal.received_timestamp|date:"Y-m-d H:i:s" }} · Strategy {{ signal.strategy_id_raw|default:"N/A" }}</p>
+    <p class="text-xs text-[#737373] mt-1">
+      Server Received: {{ signal.received_timestamp|date:"Y-m-d H:i:s" }} ·
+      TV Event Time: {% if signal.tradingview_timestamp %}{{ signal.tradingview_timestamp|date:"Y-m-d H:i:s" }}{% else %}Not supplied{% endif %} ·
+      Strategy: {{ signal.strategy_id_raw|default:"N/A" }}
+    </p>
   </div>
-  <a href="{% url 'webhooks:signals_log' %}" class="btn-secondary">Back to Signals</a>
+  <div class="flex items-center gap-2">
+    {% if signal.linked_trade %}
+    <a href="{% url 'trading:trade_detail' signal.linked_trade.trade_id %}" class="btn-primary">View Trade {{ signal.linked_trade.trade_id }}</a>
+    {% endif %}
+    <a href="{% url 'webhooks:signals_log' %}" class="btn-secondary">Back to Signals</a>
+  </div>
 </div>
 
-<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-  <!-- Processing Timeline -->
+{% if signal.error_message %}
+<div class="card p-4 mb-6 border-[#DC2626] bg-[#FEF2F2] text-xs text-[#DC2626]">
+  <strong>Processing Outcome / Error:</strong> {{ signal.error_message }}
+</div>
+{% endif %}
+
+<!-- Execution Price Policy Resolution -->
+<div class="grid grid-cols-1 sm:grid-cols-4 gap-3 mb-6">
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#737373]">Selected Execution Price</div>
+    <div class="text-base font-semibold font-mono-num mt-1">{% if signal.selected_execution_price %}{{ signal.selected_execution_price|floatformat:4 }}{% else %}None{% endif %}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#737373]">Price Source Field</div>
+    <div class="text-sm font-mono-num font-medium mt-1.5">{{ signal.price_source_field|default:"—" }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#737373]">Execution Policy Applied</div>
+    <div class="text-sm font-mono-num font-medium mt-1.5">{{ signal.execution_policy_used|default:"—" }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#737373]">Linked Trade</div>
+    <div class="text-sm font-mono-num font-medium mt-1.5">
+      {% if signal.linked_trade %}<a href="{% url 'trading:trade_detail' signal.linked_trade.trade_id %}" class="underline">{{ signal.linked_trade.trade_id }}</a>{% else %}None{% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Structured Parameter Explorer -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+  <!-- A. Instrument & B. Signal Info -->
+  <div class="card p-5">
+    <h2 class="text-sm font-semibold mb-3 pb-2 border-b border-[#E5E5E5]">Instrument &amp; Signal Metadata</h2>
+    <dl class="space-y-1.5 text-xs">
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#737373]">Symbol / Ticker</dt><dd class="font-mono-num font-medium">{{ signal.symbol|default:"—" }} {% if signal.ticker %}/ {{ signal.ticker }}{% endif %}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#737373]">Exchange / Market</dt><dd class="font-mono-num">{{ signal.exchange|default:"—" }} {% if signal.market %}/ {{ signal.market }}{% endif %}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#737373]">Asset Class / Contract</dt><dd class="font-mono-num">{{ signal.asset_class|default:"—" }} {% if signal.contract_type %}/ {{ signal.contract_type }}{% endif %}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#737373]">Base / Quote / Pair</dt><dd class="font-mono-num">{{ signal.base_currency|default:"—" }} / {{ signal.quote_currency|default:"—" }} {% if signal.trading_pair %}({{ signal.trading_pair }}){% endif %}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#737373]">Strategy ID / Ver</dt><dd class="font-mono-num">{{ signal.strategy_id_raw|default:"—" }} {% if signal.strategy_version %}v{{ signal.strategy_version }}{% endif %}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#737373]">Indicator / Ver</dt><dd>{{ signal.indicator_name|default:"—" }} {% if signal.indicator_version %}v{{ signal.indicator_version }}{% endif %}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#737373]">Timeframe / Interval</dt><dd class="font-mono-num">{{ signal.timeframe|default:"—" }} / {{ signal.interval|default:"—" }}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#737373]">Alert ID / Signal Type</dt><dd class="font-mono-num">{{ signal.alert_id|default:"—" }} / {{ signal.signal_type|default:"—" }}</dd></div>
+      <div class="flex justify-between py-1"><dt class="text-[#737373]">Bar Timestamp</dt><dd class="font-mono-num">{% if signal.bar_timestamp %}{{ signal.bar_timestamp|date:"Y-m-d H:i:s" }}{% else %}Not supplied{% endif %}</dd></div>
+    </dl>
+  </div>
+
+  <!-- C. Price Information -->
+  <div class="card p-5">
+    <h2 class="text-sm font-semibold mb-3 pb-2 border-b border-[#E5E5E5]">Supplied Price Fields</h2>
+    <dl class="space-y-1.5 text-xs">
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#737373]">Order / Strategy Fill Price</dt><dd class="font-mono-num font-medium">{{ signal.order_price|default:"—" }}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#737373]">Explicit Execution Price</dt><dd class="font-mono-num font-medium">{{ signal.execution_price_payload|default:"—" }}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#737373]">Entry / Exit Price (Payload)</dt><dd class="font-mono-num">{{ signal.entry_price_payload|default:"—" }} / {{ signal.exit_price_payload|default:"—" }}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#737373]">Signal Price / Current Price</dt><dd class="font-mono-num">{{ signal.signal_price|default:"—" }} / {{ signal.current_price|default:"—" }}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#737373]">OHLC (O / H / L / C)</dt><dd class="font-mono-num">{{ signal.open_price|default:"—" }} / {{ signal.high_price|default:"—" }} / {{ signal.low_price|default:"—" }} / {{ signal.close_price|default:"—" }}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#737373]">Bid / Ask / Prev Close</dt><dd class="font-mono-num">{{ signal.bid_price|default:"—" }} / {{ signal.ask_price|default:"—" }} / {{ signal.previous_close|default:"—" }}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#737373]">Stop Loss / Take Profit</dt><dd class="font-mono-num">{{ signal.stop_loss_price|default:"—" }} / {{ signal.take_profit_price|default:"—" }}</dd></div>
+      <div class="flex justify-between py-1"><dt class="text-[#737373]">Trailing Stop / Avg Pos Px</dt><dd class="font-mono-num">{{ signal.trailing_stop_price|default:"—" }} / {{ signal.average_position_price|default:"—" }}</dd></div>
+    </dl>
+  </div>
+
+  <!-- D. Position & E. Order Info -->
+  <div class="card p-5">
+    <h2 class="text-sm font-semibold mb-3 pb-2 border-b border-[#E5E5E5]">Position &amp; Order Information</h2>
+    <dl class="space-y-1.5 text-xs">
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#737373]">Quantity / Contracts</dt><dd class="font-mono-num">{{ signal.signal_quantity|default:"—" }} / {{ signal.contracts|default:"—" }}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#737373]">Market Pos (Prev → Cur)</dt><dd class="font-mono-num">{{ signal.previous_market_position|default:"—" }} → {{ signal.market_position|default:"—" }}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#737373]">Position Size (Prev / Cur)</dt><dd class="font-mono-num">{{ signal.position_size|default:"—" }} ({{ signal.previous_position_size|default:"—" }} / {{ signal.current_position_size|default:"—" }})</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#737373]">Position Direction / Avg Px</dt><dd class="font-mono-num">{{ signal.position_direction|default:"—" }} / {{ signal.position_average_price|default:"—" }}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#737373]">Leverage / Margin</dt><dd class="font-mono-num">{{ signal.leverage|default:"—" }} / {{ signal.margin_payload|default:"—" }}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#737373]">Order ID / Name</dt><dd class="font-mono-num">{{ signal.order_id|default:"—" }} / {{ signal.order_name|default:"—" }}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#737373]">Order Type / Status</dt><dd class="font-mono-num">{{ signal.order_type|default:"—" }} / {{ signal.order_status|default:"—" }}</dd></div>
+      <div class="flex justify-between py-1"><dt class="text-[#737373]">Comment</dt><dd class="text-right">{{ signal.comment|default:"—" }}</dd></div>
+    </dl>
+  </div>
+</div>
+
+<!-- Indicator Values, Risk Parameters, Custom Unknown Parameters -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+  <div class="card p-5">
+    <h2 class="text-sm font-semibold mb-3 pb-2 border-b border-[#E5E5E5]">Indicator Values</h2>
+    {% if signal.indicator_values %}
+    <dl class="space-y-1.5 text-xs">
+      {% for k, v in signal.indicator_values.items %}
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="font-mono-num text-[#737373]">{{ k }}</dt><dd class="font-mono-num font-medium">{{ v }}</dd></div>
+      {% endfor %}
+    </dl>
+    {% else %}
+    <p class="text-xs text-[#737373]">No indicator_values supplied.</p>
+    {% endif %}
+  </div>
+
+  <div class="card p-5">
+    <h2 class="text-sm font-semibold mb-3 pb-2 border-b border-[#E5E5E5]">Risk Parameters</h2>
+    {% if signal.risk_parameters %}
+    <dl class="space-y-1.5 text-xs">
+      {% for k, v in signal.risk_parameters.items %}
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="font-mono-num text-[#737373]">{{ k }}</dt><dd class="font-mono-num font-medium">{{ v }}</dd></div>
+      {% endfor %}
+    </dl>
+    {% else %}
+    <p class="text-xs text-[#737373]">No risk_parameters supplied.</p>
+    {% endif %}
+  </div>
+
+  <div class="card p-5">
+    <h2 class="text-sm font-semibold mb-3 pb-2 border-b border-[#E5E5E5]">Unknown / Custom Parameters</h2>
+    {% if signal.custom_parameters %}
+    <dl class="space-y-1.5 text-xs">
+      {% for k, v in signal.custom_parameters.items %}
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="font-mono-num text-[#737373]">{{ k }}</dt><dd class="font-mono-num font-medium">{{ v }}</dd></div>
+      {% endfor %}
+    </dl>
+    {% else %}
+    <p class="text-xs text-[#737373]">No unknown custom fields in payload.</p>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Processing Timeline & Expandable Original JSON Viewer -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
   <div class="card p-5">
     <h2 class="text-sm font-semibold mb-4 pb-2 border-b border-[#E5E5E5]">Signal Processing Timeline</h2>
     <div class="space-y-4">
       {% for step in signal.processing_steps %}
       <div class="flex gap-3">
         <div class="flex flex-col items-center">
-          <div class="w-2.5 h-2.5 rounded-full {% if step.status == 'OK' or step.status == 'PROCESSED' %}bg-[#111111]{% else %}bg-[#999999]{% endif %} mt-1"></div>
+          <div class="w-2.5 h-2.5 rounded-full {% if step.status == 'OK' or step.status == 'PROCESSED' %}bg-[#16A34A]{% elif step.status == 'REQUIRES_REVIEW' %}bg-[#D97706]{% else %}bg-[#DC2626]{% endif %} mt-1"></div>
           {% if not forloop.last %}<div class="w-px flex-1 bg-[#E5E5E5] my-1"></div>{% endif %}
         </div>
         <div class="pb-2">
@@ -33,25 +167,19 @@
         </div>
       </div>
       {% empty %}
-      <p class="text-xs text-[#777777]">No timeline events recorded.</p>
+      <p class="text-xs text-[#737373]">No timeline events recorded.</p>
       {% endfor %}
     </div>
-
-    {% if signal.linked_trade %}
-    <div class="mt-4 pt-4 border-t border-[#E5E5E5] flex items-center justify-between text-xs">
-      <span class="text-[#777777]">Linked Paper Trade</span>
-      <a href="{% url 'trading:trade_detail' signal.linked_trade.trade_id %}" class="font-mono-num font-semibold underline">{{ signal.linked_trade.trade_id }}</a>
-    </div>
-    {% endif %}
   </div>
 
-  <!-- Sanitized Original JSON Payload -->
   <div class="card p-5">
-    <div class="flex items-center justify-between mb-3 pb-2 border-b border-[#E5E5E5]">
-      <h2 class="text-sm font-semibold">Sanitized Raw JSON Payload</h2>
-      <button type="button" data-copy-target="raw-signal-json" class="btn-secondary py-1 px-2.5 text-xs">Copy JSON</button>
-    </div>
-    <pre id="raw-signal-json" class="bg-[#F7F7F7] border border-[#E5E5E5] p-3 text-xs font-mono-num overflow-x-auto rounded-[2px]">{{ pretty_payload }}</pre>
+    <details open>
+      <summary class="cursor-pointer flex items-center justify-between text-sm font-semibold pb-2 border-b border-[#E5E5E5]">
+        <span>Original Sanitized JSON Payload</span>
+        <button type="button" data-copy-target="raw-signal-json" class="btn-secondary py-1 px-2.5 text-xs">Copy JSON</button>
+      </summary>
+      <pre id="raw-signal-json" class="mt-3 bg-[#F7F7F7] border border-[#E5E5E5] p-3 text-xs font-mono-num overflow-x-auto max-h-96 rounded-[2px]">{{ pretty_payload }}</pre>
+    </details>
   </div>
 </div>
 {% endblock %}

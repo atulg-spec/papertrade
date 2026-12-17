@@ -53,6 +53,7 @@ def overview_view(request):
             "kpis": data["kpis"],
             "charts": data["charts"],
             "recent_trades": data["recent_trades"],
+            "recent_signals": data["recent_signals"],
             "filters": filters,
             "strategies": strategies,
             "symbols": symbols,

@@ -1,12 +1,16 @@
-/* PaperLab Monochromatic Design System */
+/* PaperLab Minimalist Trading Terminal Design System */
 
 :root {
   --bg-primary: #FFFFFF;
   --bg-secondary: #F7F7F7;
   --text-primary: #111111;
-  --text-secondary: #777777;
+  --text-secondary: #737373;
   --border-subtle: #E5E5E5;
   --surface-dark: #111111;
+  --color-profit: #16A34A;
+  --color-loss: #DC2626;
+  --color-amber: #D97706;
+  --color-orange: #EA580C;
 }
 
 body {
@@ -105,6 +109,7 @@ input[type="checkbox"] {
   border-radius: 3px;
 }
 
+/* Trading Direction & Status Badges */
 .badge-buy {
   display: inline-flex;
   align-items: center;
@@ -113,9 +118,9 @@ input[type="checkbox"] {
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  background-color: #111111;
-  color: #FFFFFF;
-  border: 1px solid #111111;
+  background-color: #F0FDF4;
+  color: #16A34A;
+  border: 1px solid #BBF7D0;
   border-radius: 2px;
 }
 
@@ -127,9 +132,65 @@ input[type="checkbox"] {
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  background-color: #FFFFFF;
-  color: #111111;
+  background-color: #FEF2F2;
+  color: #DC2626;
+  border: 1px solid #FECACA;
+  border-radius: 2px;
+}
+
+.badge-open {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  background-color: #111111;
+  color: #FFFFFF;
   border: 1px solid #111111;
+  border-radius: 2px;
+}
+
+.badge-closed {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  background-color: #F5F5F5;
+  color: #737373;
+  border: 1px solid #E5E5E5;
+  border-radius: 2px;
+}
+
+.badge-pending {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  background-color: #FFFBEB;
+  color: #D97706;
+  border: 1px solid #FDE68A;
+  border-radius: 2px;
+}
+
+.badge-warning {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  background-color: #FFF7ED;
+  color: #EA580C;
+  border: 1px solid #FED7AA;
   border-radius: 2px;
 }
 
@@ -157,17 +218,23 @@ input[type="checkbox"] {
   text-transform: uppercase;
   background-color: #FFFFFF;
   color: #111111;
-  border: 1px solid #777777;
+  border: 1px solid #737373;
   border-radius: 2px;
 }
 
+/* Conditional P&L Text Colors */
 .pnl-profit {
-  color: #111111;
+  color: #16A34A;
   font-weight: 600;
 }
 
 .pnl-loss {
-  color: #666666;
+  color: #DC2626;
+  font-weight: 600;
+}
+
+.pnl-neutral {
+  color: #737373;
   font-weight: 500;
 }
 
@@ -176,7 +243,7 @@ input[type="checkbox"] {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: #777777;
+  color: #737373;
   border-bottom: 1px solid #E5E5E5;
   padding: 0.75rem 1rem;
   text-align: left;

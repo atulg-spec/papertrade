@@ -2,63 +2,149 @@
 {% block title %}General Settings — PaperLab{% endblock %}
 {% block content %}
 <div class="mb-6 pb-4 border-b border-[#E5E5E5]">
-  <h1 class="text-xl font-semibold tracking-tight">General Settings</h1>
-  <p class="text-xs text-[#777777] mt-1">Portfolio preferences, webhook processing rules, and workspace lifecycle actions.</p>
+  <h1 class="text-xl font-semibold tracking-tight">General Settings &amp; TradingView Data Configuration</h1>
+  <p class="text-xs text-[#737373] mt-1">Workspace preferences, TradingView execution-price policies, and timestamp/quantity handling.</p>
+</div>
+
+<!-- Explicit External Data Provider Notice -->
+<div class="card p-4 mb-6 bg-[#F7F7F7] flex items-center gap-3 text-xs text-[#555555]">
+  <i data-lucide="shield-check" class="w-4 h-4 text-[#111111] shrink-0"></i>
+  <div>
+    <strong class="text-[#111111]">Single Source of Market Data:</strong>
+    No external market-price API or quote provider is connected. All execution and mark prices originate exclusively from incoming TradingView webhook payloads.
+  </div>
 </div>
 
 <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-  <div class="lg:col-span-2 card p-6">
-    <h2 class="text-sm font-semibold mb-4 pb-3 border-b border-[#E5E5E5]">Workspace & Engine Behavior</h2>
-    <form method="post" class="space-y-5">
+  <div class="lg:col-span-2 space-y-6">
+    <form method="post" class="space-y-6">
       {% csrf_token %}
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <label class="block text-xs font-medium text-[#555555] mb-1">Portfolio Name</label>
-          {{ form.portfolio_name }}
+      {% if form.errors %}
+      <div class="card p-4 border-[#DC2626] bg-[#FEF2F2] text-xs text-[#DC2626]">
+        Please check the highlighted configuration errors below: {{ form.errors }}
+      </div>
+      {% endif %}
+
+      <div class="card p-6 space-y-4">
+        <h2 class="text-sm font-semibold pb-3 border-b border-[#E5E5E5]">Workspace &amp; Security</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-medium text-[#555555] mb-1">Portfolio Name</label>
+            {{ form.portfolio_name }}
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-[#555555] mb-1">Base Currency Label</label>
+            {{ form.default_currency }}
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-medium text-[#555555] mb-1">Display Timezone</label>
+            {{ form.display_timezone }}
+          </div>
         </div>
-        <div>
-          <label class="block text-xs font-medium text-[#555555] mb-1">Base Currency Label</label>
-          {{ form.default_currency }}
-        </div>
-        <div class="sm:col-span-2">
-          <label class="block text-xs font-medium text-[#555555] mb-1">Display Timezone</label>
-          {{ form.display_timezone }}
+        <div class="pt-3 border-t border-[#E5E5E5] space-y-3">
+          <label class="flex items-start gap-3 cursor-pointer">
+            {{ form.require_webhook_secret }}
+            <div>
+              <div class="text-xs font-medium text-[#111111]">Require Webhook Secret Token</div>
+              <div class="text-[11px] text-[#737373]">Reject incoming TradingView requests missing a valid secret header or token.</div>
+            </div>
+          </label>
+          <label class="flex items-start gap-3 cursor-pointer">
+            {{ form.auto_create_strategy }}
+            <div>
+              <div class="text-xs font-medium text-[#111111]">Auto-register Unknown Strategies</div>
+              <div class="text-[11px] text-[#737373]">Automatically create a strategy record when a webhook arrives with a new strategy_id.</div>
+            </div>
+          </label>
+          <label class="flex items-start gap-3 cursor-pointer">
+            {{ form.auto_trigger_sl_tp }}
+            <div>
+              <div class="text-xs font-medium text-[#111111]">Auto-trigger Stop Loss &amp; Take Profit on Incoming TV Price Updates</div>
+              <div class="text-[11px] text-[#737373]">Check SL/TP levels when a subsequent TradingView webhook supplies a market price.</div>
+            </div>
+          </label>
         </div>
       </div>
 
-      <div class="pt-3 border-t border-[#E5E5E5] space-y-3">
-        <label class="flex items-start gap-3 cursor-pointer">
-          {{ form.require_webhook_secret }}
+      <!-- Dedicated TradingView Data Configuration -->
+      <div class="card p-6 space-y-5">
+        <h2 class="text-sm font-semibold pb-3 border-b border-[#E5E5E5]">TradingView Data Configuration</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <div class="text-xs font-medium text-[#111111]">Require Webhook Secret Token</div>
-            <div class="text-[11px] text-[#777777]">Reject incoming TradingView requests missing a valid secret header or token.</div>
+            <label class="block text-xs font-medium text-[#555555] mb-1">Entry Price Execution Policy</label>
+            {{ form.entry_price_policy }}
           </div>
-        </label>
-        <label class="flex items-start gap-3 cursor-pointer">
-          {{ form.auto_create_strategy }}
           <div>
-            <div class="text-xs font-medium text-[#111111]">Auto-register Unknown Strategies</div>
-            <div class="text-[11px] text-[#777777]">Automatically create a strategy record when a webhook arrives with a new strategy_id.</div>
+            <label class="block text-xs font-medium text-[#555555] mb-1">Exit Price Execution Policy</label>
+            {{ form.exit_price_policy }}
           </div>
-        </label>
-        <label class="flex items-start gap-3 cursor-pointer">
-          {{ form.allow_fallback_price }}
           <div>
-            <div class="text-xs font-medium text-[#111111]">Allow Latest PriceSnapshot Fallback</div>
-            <div class="text-[11px] text-[#777777]">Use the most recent recorded market price if a TradingView payload omits price.</div>
+            <label class="block text-xs font-medium text-[#555555] mb-1">Entry Priority Order (Custom Priority)</label>
+            {{ form.entry_price_priority_text }}
+            <p class="text-[10px] text-[#737373] mt-1">Comma-separated: strategy_order_price, execution_price, entry_price, order_price, price, close_price</p>
           </div>
-        </label>
-        <label class="flex items-start gap-3 cursor-pointer">
-          {{ form.auto_trigger_sl_tp }}
           <div>
-            <div class="text-xs font-medium text-[#111111]">Auto-trigger Stop Loss & Take Profit on Price Updates</div>
-            <div class="text-[11px] text-[#777777]">Automatically close open positions when a price snapshot crosses SL or TP levels.</div>
+            <label class="block text-xs font-medium text-[#555555] mb-1">Exit Priority Order (Custom Priority)</label>
+            {{ form.exit_price_priority_text }}
+            <p class="text-[10px] text-[#737373] mt-1">Comma-separated: strategy_order_price, execution_price, exit_price, order_price, price, close_price</p>
           </div>
-        </label>
-      </div>
+          <div>
+            <label class="block text-xs font-medium text-[#555555] mb-1">Quantity Source Policy</label>
+            {{ form.quantity_source }}
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-[#555555] mb-1">TradingView Event Timestamp Handling</label>
+            {{ form.timestamp_source }}
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-[#555555] mb-1">Missing Execution Price Handling</label>
+            {{ form.missing_price_behavior }}
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-[#555555] mb-1">Stale Price Threshold (Minutes)</label>
+            {{ form.stale_price_minutes }}
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-[#555555] mb-1">Default Commission (%)</label>
+            {{ form.default_commission_pct }}
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-[#555555] mb-1">Default Slippage Policy (%)</label>
+            {{ form.default_slippage_pct }}
+          </div>
+        </div>
 
-      <div class="pt-3">
-        <button type="submit" class="btn-primary">Save Preferences</button>
+        <div class="pt-3 border-t border-[#E5E5E5]">
+          <label class="block text-xs font-medium text-[#555555] mb-2">Permitted Execution-Price Sources (for Custom Priority)</label>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+            {% for cb in form.permitted_price_sources %}
+            <label class="flex items-center gap-2 cursor-pointer">
+              {{ cb.tag }}
+              <span>{{ cb.choice_label }}</span>
+            </label>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-[#E5E5E5]">
+          <label class="flex items-start gap-3 cursor-pointer">
+            {{ form.allow_candle_close_execution }}
+            <div>
+              <div class="text-xs font-medium text-[#111111]">Permit Candle Close Simulation in Custom Priority</div>
+              <div class="text-[11px] text-[#737373]">When unchecked, candle close prices are stored for analysis only and never used as simulated fill prices under Custom Priority.</div>
+            </div>
+          </label>
+        </div>
+
+        <div class="pt-3 border-t border-[#E5E5E5]">
+          <label class="block text-xs font-medium text-[#555555] mb-1">Custom Field Mapping (JSON)</label>
+          {{ form.custom_field_mapping_json }}
+          <p class="text-[10px] text-[#737373] mt-1">Optional mapping from custom incoming JSON keys to canonical fields, e.g. <code class="font-mono-num">{"my_fill": "execution_price"}</code>.</p>
+        </div>
+
+        <div class="pt-2">
+          <button type="submit" class="btn-primary">Save Configuration</button>
+        </div>
       </div>
     </form>
   </div>
@@ -68,16 +154,18 @@
       <h2 class="text-sm font-semibold mb-2">Portfolio Summary</h2>
       <dl class="space-y-2 text-xs mt-4">
         <div class="flex justify-between py-1 border-b border-[#F0F0F0]">
-          <dt class="text-[#777777]">Initial Capital</dt>
+          <dt class="text-[#737373]">Initial Capital</dt>
           <dd class="font-mono-num font-medium">{{ portfolio.initial_capital|floatformat:2 }} {{ portfolio.currency }}</dd>
         </div>
         <div class="flex justify-between py-1 border-b border-[#F0F0F0]">
-          <dt class="text-[#777777]">Available Balance</dt>
+          <dt class="text-[#737373]">Available Balance</dt>
           <dd class="font-mono-num font-medium">{{ portfolio.available_balance|floatformat:2 }} {{ portfolio.currency }}</dd>
         </div>
         <div class="flex justify-between py-1">
-          <dt class="text-[#777777]">Realized Net P&L</dt>
-          <dd class="font-mono-num font-medium">{{ portfolio.realized_pnl|floatformat:2 }} {{ portfolio.currency }}</dd>
+          <dt class="text-[#737373]">Realized Net P&amp;L</dt>
+          <dd class="font-mono-num {% if portfolio.realized_pnl > 0 %}pnl-profit{% elif portfolio.realized_pnl < 0 %}pnl-loss{% else %}pnl-neutral{% endif %}">
+            {% if portfolio.realized_pnl > 0 %}+{% endif %}{{ portfolio.realized_pnl|floatformat:2 }} {{ portfolio.currency }}
+          </dd>
         </div>
       </dl>
     </div>
@@ -87,12 +175,12 @@
       <form method="post" action="{% url 'accounts:load_demo' %}">
         {% csrf_token %}
         <button type="submit" class="btn-secondary w-full">Load / Reset Demonstration Data</button>
-        <p class="text-[11px] text-[#777777] mt-1.5">Runs real sample TradingView webhooks through the paper engine to populate strategies, signals, and trades.</p>
+        <p class="text-[11px] text-[#737373] mt-1.5">Replays realistic TradingView webhooks (with strategy fill prices and indicator metadata) through the paper engine.</p>
       </form>
       <div class="border-t border-[#E5E5E5] pt-4">
-        <form method="post" action="{% url 'accounts:reset_portfolio' %}" onsubmit="return confirm('Reset all trades, signals, and logs for this portfolio?');">
+        <form method="post" action="{% url 'accounts:reset_portfolio' %}" onsubmit="return confirm('Reset all trades, signals, and balance for this portfolio?');">
           {% csrf_token %}
-          <button type="submit" class="btn-secondary w-full border-[#111111]">Clear Trades & Reset Balance</button>
+          <button type="submit" class="btn-secondary w-full border-[#111111]">Clear Trades &amp; Reset Balance</button>
         </form>
       </div>
     </div>

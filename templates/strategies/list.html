@@ -75,11 +75,11 @@
           <td class="font-mono-num">{% if row.win_rate is not None %}{{ row.win_rate }}%{% else %}—{% endif %}</td>
           <td class="font-mono-num">
             {% if row.net_pnl > 0 %}
-            <span class="pnl-profit">↗ +{{ row.net_pnl|floatformat:2 }}</span>
+            <span class="pnl-profit">+{{ row.net_pnl|floatformat:2 }}</span>
             {% elif row.net_pnl < 0 %}
-            <span class="pnl-loss">↘ {{ row.net_pnl|floatformat:2 }}</span>
+            <span class="pnl-loss">{{ row.net_pnl|floatformat:2 }}</span>
             {% else %}
-            <span class="text-[#777777]">0.00</span>
+            <span class="pnl-neutral">0.00</span>
             {% endif %}
           </td>
           <td>

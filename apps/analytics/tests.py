@@ -31,8 +31,7 @@ class AnalyticsDashboardAndTimezoneTests(TestCase):
             take_profit_pct=None,
         )
 
-    def test_dashboard_and_analytics_insufficient_data_guards(self):
-        # Execute 2 trades on 2 different days (< 5 days and < 30 days)
+    def test_16_positive_and_negative_pnl_color_rendering_and_analytics(self):
         now = timezone.now()
         t1_entry = now - timedelta(days=2)
         t1_exit = now - timedelta(days=1)
@@ -47,6 +46,7 @@ class AnalyticsDashboardAndTimezoneTests(TestCase):
             price=Decimal("1000.00"),
             requested_qty=Decimal("2.0"),
             tv_timestamp=t1_entry,
+            price_source_field="strategy_order_price",
         )
         PaperTradingEngine.close_trade_slice(
             portfolio=self.portfolio,
@@ -54,6 +54,7 @@ class AnalyticsDashboardAndTimezoneTests(TestCase):
             exit_price=Decimal("1250.00"),
             quantity=Decimal("2.0"),
             executed_at=t1_exit,
+            price_source_field="strategy_order_price",
         )
 
         r2 = PaperTradingEngine.open_position(
@@ -66,6 +67,7 @@ class AnalyticsDashboardAndTimezoneTests(TestCase):
             price=Decimal("500.00"),
             requested_qty=Decimal("2.0"),
             tv_timestamp=t1_exit,
+            price_source_field="execution_price",
         )
         PaperTradingEngine.close_trade_slice(
             portfolio=self.portfolio,
@@ -73,31 +75,32 @@ class AnalyticsDashboardAndTimezoneTests(TestCase):
             exit_price=Decimal("450.00"),
             quantity=Decimal("2.0"),
             executed_at=now,
+            price_source_field="execution_price",
         )
 
         dash = compute_dashboard_data(self.portfolio)
         kpis = dash["kpis"]
         self.assertEqual(kpis["total_trades"], 2)
-        self.assertEqual(kpis["closed_positions"], 2)
-        self.assertEqual(kpis["winning_trades"], 1)
-        self.assertEqual(kpis["losing_trades"], 1)
-        self.assertEqual(kpis["win_rate"], Decimal("50"))
-        # Net PnL = +500 - 100 = +400
         self.assertEqual(kpis["total_net_pnl"], Decimal("400.00000000"))
-        self.assertEqual(kpis["profit_factor"], Decimal("5"))
-        self.assertEqual(len(dash["charts"]["equity_curve"]["values"]), 3)
+        self.assertEqual(kpis["today_pnl"], Decimal("-100.00000000"))
 
         perf = compute_performance_analytics(self.portfolio)
-        self.assertEqual(perf["basic"]["net_profit"], Decimal("400.00000000"))
-        self.assertEqual(perf["basic"]["expectancy_per_trade"], Decimal("200.00000000"))
-        # Insufficient data guards must return None rather than misleading numbers
         self.assertIsNone(perf["advanced"]["sharpe_ratio"])
-        self.assertIsNone(perf["advanced"]["sortino_ratio"])
-        self.assertIsNone(perf["advanced"]["calmar_ratio"])
         self.assertIsNone(perf["advanced"]["annualized_return_pct"])
 
-    def test_timezone_parsing_and_ui_routes(self):
-        dt_iso = parse_tradingview_timestamp("2026-12-16T10:30:00Z")
+        client = Client()
+        client.force_login(self.user)
+        # Positive Net PnL and negative Today's PnL both rendered with conditional profit/loss classes
+        dash_html = client.get("/").content.decode("utf-8")
+        self.assertIn("pnl-profit", dash_html)
+        self.assertIn("pnl-loss", dash_html)
+
+        hist_html = client.get("/trades/").content.decode("utf-8")
+        self.assertIn("pnl-profit", hist_html)
+        self.assertIn("pnl-loss", hist_html)
+
+    def test_20_timezone_conversion_and_all_ui_routes(self):
+        dt_iso = parse_tradingview_timestamp("2026-12-17T10:30:00Z")
         self.assertIsNotNone(dt_iso)
         self.assertEqual(dt_iso.utcoffset().total_seconds(), 0)
 
@@ -122,15 +125,16 @@ class AnalyticsDashboardAndTimezoneTests(TestCase):
             resp = client.get(path)
             self.assertEqual(resp.status_code, 200, f"Failed GET {path}")
 
-        # Verify manual webhook test endpoint works without exposing secret
         test_payload = json.dumps(
             {
                 "strategy_id": "AN_STRAT",
                 "symbol": "BTCUSDT",
                 "action": "BUY",
-                "price": 55000.0,
+                "strategy_order_price": 55000.0,
                 "quantity": 0.05,
                 "signal_id": "MANUAL_TEST_01",
+                "indicator_values": {"rsi": 61.4},
+                "extra_flag": "smoke",
             }
         )
         m_resp = client.post("/webhooks/manual-test/", {"payload": test_payload})

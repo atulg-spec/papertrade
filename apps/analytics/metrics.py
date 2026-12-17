@@ -10,7 +10,8 @@ from django.utils import timezone
 
 from apps.accounts.models import Portfolio, TradingConfiguration
 from apps.trading.engine import PaperTradingEngine
-from apps.trading.models import Trade
+from apps.trading.models import PriceSnapshot, Trade
+from apps.webhooks.models import TradingSignal
 
 
 ZERO = Decimal("0.00")
@@ -93,42 +94,85 @@ def filter_trades_queryset(
     return qs
 
 
-def compute_open_positions_summary(open_trades: list[Trade]) -> dict:
+def compute_open_positions_summary(
+    open_trades: list[Trade],
+    stale_minutes: int = 60,
+) -> dict:
+    """
+    Mark open positions exclusively against actual TradingView PriceSnapshots.
+    Never fabricates prices; marks prices as stale when no subsequent webhook update
+    was received or age exceeds `stale_minutes`.
+    """
     total_invested = Decimal("0")
     total_unrealized = Decimal("0")
+    has_any_price = False
     enriched = []
     missing_price_count = 0
+    stale_price_count = 0
+    now = timezone.now()
 
-    # Cache latest price lookups per (symbol, exchange)
-    price_cache: dict[tuple[str, str], Optional[Decimal]] = {}
+    snap_cache: dict[tuple[str, str], Optional[PriceSnapshot]] = {}
     for trade in open_trades:
         key = (trade.symbol, trade.exchange)
-        if key not in price_cache:
-            price_cache[key] = PaperTradingEngine.get_latest_price(
+        if key not in snap_cache:
+            snap_cache[key] = PaperTradingEngine.get_latest_snapshot(
                 trade.symbol, trade.exchange
             )
-        latest_price = price_cache[key]
-        if latest_price is None:
+        snap = snap_cache[key]
+        latest_price = snap.price if snap else None
+        latest_ts = (snap.tradingview_timestamp or snap.recorded_at) if snap else None
+        source_field = snap.source_field if snap else ""
+
+        if snap is None:
             missing_price_count += 1
-        unrealized, unrealized_pct = trade.compute_unrealized_pnl(latest_price)
+            is_stale = True
+            has_subsequent = False
+            unrealized, unrealized_pct = None, None
+        else:
+            has_any_price = True
+            has_subsequent = (
+                (snap.signal_id is not None and snap.signal_id != trade.entry_signal_id)
+                or snap.recorded_at > trade.server_received_timestamp
+            )
+            age_secs = (now - snap.recorded_at).total_seconds()
+            is_stale = (not has_subsequent) or (age_secs > stale_minutes * 60)
+            if is_stale:
+                stale_price_count += 1
+            unrealized, unrealized_pct = trade.compute_unrealized_pnl(latest_price)
+            if unrealized is not None:
+                total_unrealized += unrealized
+
         rem_cap = trade.remaining_invested_capital
         total_invested += rem_cap
-        total_unrealized += unrealized
+        pos_val_current = (
+            (latest_price * trade.remaining_quantity).quantize(Decimal("0.00000001"))
+            if latest_price is not None
+            else (trade.entry_execution_price * trade.remaining_quantity).quantize(Decimal("0.00000001"))
+        )
+
         enriched.append(
             {
                 "trade": trade,
                 "latest_price": latest_price,
+                "latest_price_timestamp": latest_ts,
+                "latest_price_recorded_at": snap.recorded_at if snap else None,
+                "latest_price_source_field": source_field,
+                "has_subsequent_update": has_subsequent,
+                "is_stale": is_stale,
                 "unrealized_pnl": unrealized,
                 "unrealized_pnl_pct": unrealized_pct,
                 "remaining_invested": rem_cap,
+                "current_position_value": pos_val_current,
             }
         )
 
     return {
         "rows": enriched,
         "total_invested": total_invested,
-        "total_unrealized_pnl": total_unrealized,
+        "total_unrealized_pnl": total_unrealized if has_any_price else None,
+        "total_unrealized_pnl_numeric": total_unrealized,
         "missing_price_count": missing_price_count,
+        "stale_price_count": stale_price_count,
     }
 
 
@@ -142,6 +186,9 @@ def compute_dashboard_data(
     exchange: Optional[str] = None,
     timeframe: Optional[str] = None,
 ) -> dict:
+    config = getattr(portfolio, "configuration", None)
+    stale_minutes = config.stale_price_minutes if config else 60
+
     qs = filter_trades_queryset(
         portfolio=portfolio,
         date_range=date_range,
@@ -160,17 +207,18 @@ def compute_dashboard_data(
         key=lambda t: (t.exit_timestamp or t.entry_timestamp, t.id),
     )
 
-    # Portfolio-wide open positions for exact current portfolio valuation
     portfolio_open_all = list(
         Trade.objects.filter(
             portfolio=portfolio, status__in=["OPEN", "PARTIALLY_CLOSED"]
         )
     )
-    open_summary_all = compute_open_positions_summary(portfolio_open_all)
+    open_summary_all = compute_open_positions_summary(
+        portfolio_open_all, stale_minutes=stale_minutes
+    )
     current_portfolio_value = (
         portfolio.available_balance
         + open_summary_all["total_invested"]
-        + open_summary_all["total_unrealized_pnl"]
+        + open_summary_all["total_unrealized_pnl_numeric"]
     )
 
     wins = [t for t in closed_sorted if t.net_pnl > 0]
@@ -188,7 +236,17 @@ def compute_dashboard_data(
 
     total_net_pnl = sum((t.net_pnl for t in closed_sorted), ZERO)
     gross_profit = sum((t.net_pnl for t in wins), ZERO)
-    gross_loss = sum((t.net_pnl for t in losses), ZERO)  # negative or 0
+    gross_loss = sum((t.net_pnl for t in losses), ZERO)
+
+    today_start = timezone.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    today_pnl = sum(
+        (
+            t.net_pnl
+            for t in closed_sorted
+            if (t.exit_timestamp or t.entry_timestamp) >= today_start
+        ),
+        ZERO,
+    )
 
     avg_profit = (gross_profit / Decimal(win_count)) if win_count > 0 else None
     avg_loss = (gross_loss / Decimal(loss_count)) if loss_count > 0 else None
@@ -216,6 +274,7 @@ def compute_dashboard_data(
         "current_portfolio_value": current_portfolio_value,
         "available_balance": portfolio.available_balance,
         "unrealized_pnl": open_summary_all["total_unrealized_pnl"],
+        "today_pnl": today_pnl,
         "total_trades": len(all_trades),
         "open_positions": len(open_trades),
         "closed_positions": total_closed,
@@ -232,7 +291,6 @@ def compute_dashboard_data(
         "avg_holding_duration": format_duration(avg_hold_secs) if total_closed > 0 else "N/A",
     }
 
-    # Build 8 Chart.js datasets strictly from DB records
     base_cap = float(portfolio.initial_capital)
     running_equity = base_cap
     equity_labels = ["Start"]
@@ -274,6 +332,7 @@ def compute_dashboard_data(
         "equity_curve": {
             "labels": equity_labels,
             "values": equity_values,
+            "initial_capital": round(base_cap, 2),
         },
         "daily_pnl": {
             "labels": [k for k, _ in daily_sorted],
@@ -305,10 +364,17 @@ def compute_dashboard_data(
         },
     }
 
+    recent_signals = list(
+        TradingSignal.objects.filter(portfolio=portfolio)
+        .select_related("linked_trade")
+        .order_by("-received_timestamp", "-id")[:8]
+    )
+
     return {
         "kpis": kpis,
         "charts": charts,
         "recent_trades": sorted(all_trades, key=lambda t: t.entry_timestamp, reverse=True)[:8],
+        "recent_signals": recent_signals,
     }
 
 
@@ -367,13 +433,8 @@ def compute_performance_analytics(
         profit_factor = None
         profit_factor_str = "Insufficient data"
 
-    # Expectancy = (Win% * AvgWin) + (Loss% * AvgLoss) [AvgLoss is negative]
-    if total > 0:
-        expectancy = net_profit / Decimal(total)
-    else:
-        expectancy = None
+    expectancy = (net_profit / Decimal(total)) if total > 0 else None
 
-    # Equity curve & drawdown
     initial_cap = portfolio.initial_capital if portfolio.initial_capital > 0 else Decimal("1")
     running_equity = initial_cap
     peak_equity = initial_cap
@@ -394,7 +455,6 @@ def compute_performance_analytics(
 
     recovery_factor = (net_profit / max_dd) if max_dd > 0 else None
 
-    # Streaks
     cur_win_streak = 0
     cur_loss_streak = 0
     max_win_streak = 0
@@ -429,7 +489,6 @@ def compute_performance_analytics(
 
     return_on_capital_pct = (net_profit / initial_cap) * Decimal("100") if total > 0 else None
 
-    # Daily return series for Sharpe / Sortino / Annualized / Calmar
     daily_pnl = defaultdict(Decimal)
     for t in closed:
         d = (t.exit_timestamp or t.entry_timestamp).date()
@@ -489,7 +548,6 @@ def compute_performance_analytics(
             annualized_note = f"Only {obs_days} days observed (min 30 days)"
             calmar_note = f"Only {obs_days} days observed (min 30 days)"
 
-    # Breakdowns helper
     def build_breakdown(group_fn):
         buckets = defaultdict(list)
         for t in closed:
@@ -597,17 +655,18 @@ def compute_risk_analytics(portfolio: Portfolio) -> dict:
             portfolio=portfolio, status__in=["OPEN", "PARTIALLY_CLOSED"]
         )
     )
-    open_summary = compute_open_positions_summary(open_trades)
+    open_summary = compute_open_positions_summary(
+        open_trades, stale_minutes=config.stale_price_minutes
+    )
     equity = (
         portfolio.available_balance
         + open_summary["total_invested"]
-        + open_summary["total_unrealized_pnl"]
+        + open_summary["total_unrealized_pnl_numeric"]
     )
 
     all_trades = list(Trade.objects.filter(portfolio=portfolio).order_by("entry_timestamp", "id"))
     max_position_size = max((t.invested_capital for t in all_trades), default=ZERO)
 
-    # Peak historical exposure approximated via sweep line over open/close timestamps
     events = []
     for t in all_trades:
         events.append((t.entry_timestamp, float(t.invested_capital)))

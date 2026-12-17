@@ -29,8 +29,10 @@
     <div class="text-base font-semibold font-mono-num mt-1">{{ risk.max_position_size|floatformat:2 }}</div>
   </div>
   <div class="card p-4">
-    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Today's Realized P&amp;L / Limit</div>
-    <div class="text-base font-semibold font-mono-num mt-1">{{ risk.today_pnl|floatformat:2 }} / -{{ risk.daily_loss_limit_amount|floatformat:2 }}</div>
+    <div class="text-[10px] uppercase tracking-wider text-[#737373]">Today's Realized P&amp;L / Limit</div>
+    <div class="text-base font-mono-num mt-1">
+      <span class="{% if risk.today_pnl > 0 %}pnl-profit{% elif risk.today_pnl < 0 %}pnl-loss{% else %}pnl-neutral{% endif %}">{{ risk.today_pnl|floatformat:2 }}</span> / -{{ risk.daily_loss_limit_amount|floatformat:2 }}
+    </div>
   </div>
   <div class="card p-4">
     <div class="text-[10px] uppercase tracking-wider text-[#777777]">Open Positions / Limit</div>

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import Decimal, InvalidOperation, ROUND_DOWN
+from decimal import Decimal, ROUND_DOWN
 from typing import Optional
 
 from django.db import transaction
@@ -32,7 +32,7 @@ def q4(val: Decimal) -> Decimal:
 @dataclass
 class EngineResult:
     ok: bool
-    status: str  # PROCESSED, REJECTED, UNMATCHED, FAILED
+    status: str  # PROCESSED, REJECTED, UNMATCHED, REQUIRES_REVIEW, FAILED
     message: str
     trade: Optional[Trade] = None
     executions: list[TradeExecution] | None = None
@@ -40,25 +40,32 @@ class EngineResult:
 
 
 class PaperTradingEngine:
-    """Internal atomic paper trading engine for TradingView webhook signals."""
+    """Internal atomic paper trading engine driven strictly by TradingView webhook data."""
 
     @staticmethod
-    def get_latest_price(symbol: str, exchange: str) -> Optional[Decimal]:
+    def get_latest_snapshot(symbol: str, exchange: str) -> Optional[PriceSnapshot]:
+        """Return the latest TradingView webhook PriceSnapshot for (symbol, exchange)."""
         snap = (
             PriceSnapshot.objects.filter(
-                symbol=symbol.upper(), exchange=exchange.upper()
+                symbol=symbol.upper(),
+                exchange=exchange.upper(),
+                source="WEBHOOK",
             )
             .order_by("-recorded_at", "-id")
             .first()
         )
         if snap:
-            return snap.price
-        snap_any = (
-            PriceSnapshot.objects.filter(symbol=symbol.upper())
+            return snap
+        return (
+            PriceSnapshot.objects.filter(symbol=symbol.upper(), source="WEBHOOK")
             .order_by("-recorded_at", "-id")
             .first()
         )
-        return snap_any.price if snap_any else None
+
+    @classmethod
+    def get_latest_price(cls, symbol: str, exchange: str) -> Optional[Decimal]:
+        snap = cls.get_latest_snapshot(symbol, exchange)
+        return snap.price if snap else None
 
     @staticmethod
     def ensure_symbol_and_exchange(
@@ -84,10 +91,13 @@ class PaperTradingEngine:
         exchange: str,
         price: Decimal,
         source: str = "WEBHOOK",
+        source_field: str = "",
+        signal=None,
+        tv_timestamp: Optional[datetime] = None,
         recorded_at: Optional[datetime] = None,
         check_sl_tp: bool = True,
     ) -> list[Trade]:
-        """Record a PriceSnapshot and update MFE/MAE (and SL/TP triggers if enabled) on open trades."""
+        """Record a TradingView PriceSnapshot and update MFE/MAE (and SL/TP triggers if enabled)."""
         sym_upper = symbol.upper()
         ex_upper = (exchange or "BINANCE").upper()
         ts = recorded_at or timezone.now()
@@ -97,8 +107,11 @@ class PaperTradingEngine:
             symbol=sym_upper,
             exchange=ex_upper,
             symbol_ref=sym_obj,
+            signal=signal,
             price=q8(price),
-            source=source,
+            source="WEBHOOK",
+            source_field=source_field,
+            tradingview_timestamp=tv_timestamp,
             recorded_at=ts,
         )
 
@@ -148,10 +161,13 @@ class PaperTradingEngine:
                         exit_price=price,
                         quantity=trade.remaining_quantity,
                         action="SELL" if trade.direction == "LONG" else "COVER",
-                        signal=None,
+                        signal=signal,
                         exit_reason=trigger_reason,
-                        comments=f"Auto-triggered {trigger_reason} at {price}",
+                        comments=f"Auto-triggered {trigger_reason} at TradingView price {price}",
                         executed_at=ts,
+                        tv_timestamp=tv_timestamp,
+                        price_source_field=source_field or "webhook_price",
+                        execution_policy="SL_TP_TRIGGER",
                     )
                     if res.ok and res.trade:
                         closed_by_trigger.append(res.trade)
@@ -260,7 +276,6 @@ class PaperTradingEngine:
         if daily_strategy_trades >= strategy.max_daily_trades:
             return False, f"Strategy max daily trades limit ({strategy.max_daily_trades}) reached."
 
-        # Daily loss limit check (based on closed trades today)
         today_pnl = (
             Trade.objects.filter(
                 portfolio=portfolio,
@@ -279,7 +294,6 @@ class PaperTradingEngine:
                     f"Portfolio max daily loss limit ({config.max_daily_loss_pct}% = {max_loss_amount:.2f}) reached.",
                 )
 
-        # Max risk per trade check
         if config.max_risk_per_trade_pct > 0 and equity > 0:
             max_risk_amount = equity * (config.max_risk_per_trade_pct / HUNDRED)
             if stop_loss_price is not None and stop_loss_price > 0:
@@ -306,14 +320,23 @@ class PaperTradingEngine:
         action: str = "BUY",
         signal=None,
         signal_id: str = "",
+        order_type: str = "MARKET",
         stop_loss_override: Optional[Decimal] = None,
         take_profit_override: Optional[Decimal] = None,
         comments: str = "",
         tv_timestamp: Optional[datetime] = None,
         received_timestamp: Optional[datetime] = None,
+        price_source_field: str = "",
+        execution_policy: str = "",
+        signal_price_val: Optional[Decimal] = None,
+        candle_close_val: Optional[Decimal] = None,
+        strategy_fill_val: Optional[Decimal] = None,
+        indicator_values: Optional[dict] = None,
+        risk_parameters: Optional[dict] = None,
+        custom_parameters: Optional[dict] = None,
         raw_payload: Optional[dict] = None,
     ) -> EngineResult:
-        """Open a LONG or SHORT paper position atomically."""
+        """Open a LONG or SHORT paper position atomically with full TradingView provenance."""
         with transaction.atomic():
             portfolio = Portfolio.objects.select_for_update().get(pk=portfolio.pk)
             config = getattr(portfolio, "configuration", None)
@@ -324,8 +347,12 @@ class PaperTradingEngine:
             ex_upper = (exchange or strategy.exchange_code or "BINANCE").upper()
             now_ts = received_timestamp or timezone.now()
             entry_ts = tv_timestamp or now_ts
+            actual_tv_ts = (
+                signal.tradingview_timestamp
+                if signal is not None
+                else tv_timestamp
+            )
 
-            # Optional reversal rule if configured on strategy
             if strategy.close_on_opposite_signal:
                 opposite_dir = "SHORT" if direction == "LONG" else "LONG"
                 opposite_open = list(
@@ -348,8 +375,15 @@ class PaperTradingEngine:
                         action=action,
                         signal=signal,
                         exit_reason="REVERSAL",
+                        order_type=order_type,
                         comments=f"Closed on opposite {action} signal",
                         executed_at=entry_ts,
+                        tv_timestamp=actual_tv_ts,
+                        price_source_field=price_source_field,
+                        execution_policy=execution_policy,
+                        signal_price_val=signal_price_val,
+                        candle_close_val=candle_close_val,
+                        strategy_fill_val=strategy_fill_val,
                     )
                 portfolio.refresh_from_db()
 
@@ -364,16 +398,14 @@ class PaperTradingEngine:
                 else config.default_commission_pct
             ) / HUNDRED
 
-            if direction == "LONG":
-                exec_price = q8(price * (Decimal("1") + slippage_rate))
-            else:
-                exec_price = q8(price * (Decimal("1") - slippage_rate))
+            # Entry Price must be used verbatim as supplied by TradingView (never altered by system slippage math)
+            exec_price = q8(price)
 
             quantity = cls.resolve_quantity(
                 portfolio, strategy, config, exec_price, requested_qty
             )
-            slippage_cost = q8(abs(exec_price - price) * quantity)
             position_value = q8(exec_price * quantity)
+            slippage_cost = q8(position_value * slippage_rate)
             margin_pct = (
                 Decimal("100.0000")
                 if direction == "LONG"
@@ -414,7 +446,7 @@ class PaperTradingEngine:
                 direction=direction,
                 symbol=sym_upper,
                 required_capital=invested_capital,
-                entry_fees=entry_fees,
+                entry_fees=entry_fees + slippage_cost,
                 execution_price=exec_price,
                 quantity=quantity,
                 stop_loss_price=stop_loss_price,
@@ -435,7 +467,7 @@ class PaperTradingEngine:
             cls.ensure_symbol_and_exchange(sym_upper, ex_upper, strategy.asset_class)
 
             portfolio.available_balance = q8(
-                portfolio.available_balance - invested_capital - entry_fees
+                portfolio.available_balance - invested_capital - entry_fees - slippage_cost
             )
             portfolio.save(update_fields=["available_balance", "updated_at"])
 
@@ -456,8 +488,13 @@ class PaperTradingEngine:
                 remaining_quantity=quantity,
                 entry_timestamp=entry_ts,
                 entry_signal_type=action,
-                entry_order_type="MARKET",
+                entry_order_type=order_type or "MARKET",
                 entry_execution_price=exec_price,
+                entry_price_source=price_source_field,
+                entry_execution_policy=execution_policy,
+                entry_signal_price=q8(signal_price_val) if signal_price_val is not None else None,
+                entry_candle_close_price=q8(candle_close_val) if candle_close_val is not None else None,
+                entry_strategy_fill_price=q8(strategy_fill_val) if strategy_fill_val is not None else None,
                 entry_fees=entry_fees,
                 entry_slippage=slippage_cost,
                 initial_stop_loss=stop_loss_price,
@@ -471,8 +508,11 @@ class PaperTradingEngine:
                 risk_reward_ratio=rr_ratio,
                 highest_price_seen=exec_price,
                 lowest_price_seen=exec_price,
+                indicator_values=indicator_values or {},
+                risk_parameters=risk_parameters or {},
+                custom_parameters=custom_parameters or {},
                 status="OPEN",
-                tradingview_alert_timestamp=tv_timestamp,
+                tradingview_alert_timestamp=actual_tv_ts,
                 server_received_timestamp=now_ts,
                 processing_status="PROCESSED",
                 raw_webhook_payload=raw_payload or {},
@@ -485,11 +525,17 @@ class PaperTradingEngine:
                 action=action,
                 price=q8(price),
                 execution_price=exec_price,
+                price_source_field=price_source_field,
+                execution_policy=execution_policy,
+                signal_price=q8(signal_price_val) if signal_price_val is not None else None,
+                candle_close_price=q8(candle_close_val) if candle_close_val is not None else None,
+                strategy_fill_price=q8(strategy_fill_val) if strategy_fill_val is not None else None,
                 quantity=quantity,
                 fees=entry_fees,
                 slippage_cost=slippage_cost,
                 invested_capital_delta=invested_capital,
-                notes=comments or f"Opened {direction} position",
+                notes=comments or f"Opened {direction} position ({price_source_field or 'webhook'})",
+                tradingview_timestamp=actual_tv_ts,
                 executed_at=entry_ts,
             )
 
@@ -498,7 +544,7 @@ class PaperTradingEngine:
             return EngineResult(
                 ok=True,
                 status="PROCESSED",
-                message=f"Opened {direction} trade {trade.trade_id} ({quantity} {sym_upper} @ {exec_price}).",
+                message=f"Opened {direction} trade {trade.trade_id} ({quantity} {sym_upper} @ {exec_price} via {price_source_field or 'webhook'}).",
                 trade=trade,
                 executions=[execution],
                 http_status=201,
@@ -515,17 +561,28 @@ class PaperTradingEngine:
         requested_qty: Optional[Decimal] = None,
         signal=None,
         exit_reason: str = "SIGNAL",
+        order_type: str = "MARKET",
         comments: str = "",
         tv_timestamp: Optional[datetime] = None,
         received_timestamp: Optional[datetime] = None,
         market_position: str = "",
         previous_market_position: str = "",
+        price_source_field: str = "",
+        execution_policy: str = "",
+        signal_price_val: Optional[Decimal] = None,
+        candle_close_val: Optional[Decimal] = None,
+        strategy_fill_val: Optional[Decimal] = None,
     ) -> EngineResult:
         """Close or partially close matching open positions FIFO."""
         with transaction.atomic():
             portfolio = Portfolio.objects.select_for_update().get(pk=portfolio.pk)
             sym_upper = symbol.upper()
             exec_time = tv_timestamp or received_timestamp or timezone.now()
+            actual_tv_ts = (
+                signal.tradingview_timestamp
+                if signal is not None
+                else tv_timestamp
+            )
 
             qs = Trade.objects.select_for_update().filter(
                 portfolio=portfolio,
@@ -559,9 +616,8 @@ class PaperTradingEngine:
             last_trade: Optional[Trade] = None
 
             if requested_qty is None or requested_qty <= 0:
-                # Close the oldest matching open position in full
                 target = open_trades[0]
-                res = cls.close_trade_slice(
+                return cls.close_trade_slice(
                     portfolio=portfolio,
                     trade=target,
                     exit_price=exit_price,
@@ -569,10 +625,16 @@ class PaperTradingEngine:
                     action=action,
                     signal=signal,
                     exit_reason=exit_reason,
+                    order_type=order_type,
                     comments=comments,
                     executed_at=exec_time,
+                    tv_timestamp=actual_tv_ts,
+                    price_source_field=price_source_field,
+                    execution_policy=execution_policy,
+                    signal_price_val=signal_price_val,
+                    candle_close_val=candle_close_val,
+                    strategy_fill_val=strategy_fill_val,
                 )
-                return res
 
             qty_to_close = q8(requested_qty)
             for trade in open_trades:
@@ -587,8 +649,15 @@ class PaperTradingEngine:
                     action=action,
                     signal=signal,
                     exit_reason=exit_reason,
+                    order_type=order_type,
                     comments=comments,
                     executed_at=exec_time,
+                    tv_timestamp=actual_tv_ts,
+                    price_source_field=price_source_field,
+                    execution_policy=execution_policy,
+                    signal_price_val=signal_price_val,
+                    candle_close_val=candle_close_val,
+                    strategy_fill_val=strategy_fill_val,
                 )
                 if res.executions:
                     executions.extend(res.executions)
@@ -596,7 +665,7 @@ class PaperTradingEngine:
                 qty_to_close = q8(qty_to_close - slice_qty)
 
             status_msg = (
-                f"Executed {action} on {sym_upper} (closed {requested_qty - qty_to_close})."
+                f"Executed {action} on {sym_upper} (closed {requested_qty - qty_to_close} @ {exit_price} via {price_source_field or 'webhook'})."
             )
             return EngineResult(
                 ok=True,
@@ -617,8 +686,15 @@ class PaperTradingEngine:
         action: str = "SELL",
         signal=None,
         exit_reason: str = "SIGNAL",
+        order_type: str = "MARKET",
         comments: str = "",
         executed_at: Optional[datetime] = None,
+        tv_timestamp: Optional[datetime] = None,
+        price_source_field: str = "",
+        execution_policy: str = "",
+        signal_price_val: Optional[Decimal] = None,
+        candle_close_val: Optional[Decimal] = None,
+        strategy_fill_val: Optional[Decimal] = None,
     ) -> EngineResult:
         """Close `quantity` of a specific open/partially_closed Trade atomically."""
         with transaction.atomic():
@@ -657,31 +733,45 @@ class PaperTradingEngine:
                 else config.default_commission_pct
             ) / HUNDRED
 
+            # Exit Price must be used verbatim as supplied by TradingView for realized P&L
+            exit_exec = q8(exit_price)
             if trade.direction == "LONG":
-                exit_exec = q8(exit_price * (Decimal("1") - slippage_rate))
                 slice_gross = q8((exit_exec - trade.entry_execution_price) * q_exit)
             else:
-                exit_exec = q8(exit_price * (Decimal("1") + slippage_rate))
                 slice_gross = q8((trade.entry_execution_price - exit_exec) * q_exit)
 
-            slice_slippage = q8(abs(exit_exec - exit_price) * q_exit)
             exit_notional = q8(exit_exec * q_exit)
+            slice_slippage = q8(exit_notional * slippage_rate)
             slice_exit_fee = q8(exit_notional * fee_rate)
 
             entry_fee_portion = q8(trade.entry_fees * (q_exit / trade.entry_quantity))
-            slice_net = q8(slice_gross - entry_fee_portion - slice_exit_fee)
+            entry_slippage_portion = q8(trade.entry_slippage * (q_exit / trade.entry_quantity))
+            slice_net = q8(
+                slice_gross
+                - entry_fee_portion
+                - slice_exit_fee
+                - entry_slippage_portion
+                - slice_slippage
+            )
             invested_released = q8(trade.invested_capital * (q_exit / trade.entry_quantity))
 
             exec_time = executed_at or timezone.now()
+            actual_tv_ts = (
+                signal.tradingview_timestamp
+                if signal is not None
+                else tv_timestamp
+            )
 
-            # Update portfolio cash & realized P&L
             portfolio.available_balance = q8(
-                portfolio.available_balance + invested_released + slice_gross - slice_exit_fee
+                portfolio.available_balance
+                + invested_released
+                + slice_gross
+                - slice_exit_fee
+                - slice_slippage
             )
             portfolio.realized_pnl = q8(portfolio.realized_pnl + slice_net)
             portfolio.save(update_fields=["available_balance", "realized_pnl", "updated_at"])
 
-            # Update weighted average exit prices and totals on parent Trade
             prev_exit_qty = trade.exit_quantity
             new_exit_qty = q8(prev_exit_qty + q_exit)
             if new_exit_qty > 0:
@@ -701,8 +791,17 @@ class PaperTradingEngine:
             trade.gross_pnl = q8(trade.gross_pnl + slice_gross)
             trade.net_pnl = q8(trade.net_pnl + slice_net)
             trade.exit_signal_type = action
-            trade.exit_order_type = "MARKET"
+            trade.exit_order_type = order_type or "MARKET"
             trade.exit_reason = exit_reason
+            trade.exit_price_source = price_source_field or trade.exit_price_source
+            trade.exit_execution_policy = execution_policy or trade.exit_execution_policy
+            if signal_price_val is not None:
+                trade.exit_signal_price = q8(signal_price_val)
+            if candle_close_val is not None:
+                trade.exit_candle_close_price = q8(candle_close_val)
+            if strategy_fill_val is not None:
+                trade.exit_strategy_fill_price = q8(strategy_fill_val)
+
             if comments:
                 trade.exit_comments = (
                     f"{trade.exit_comments}\n{comments}".strip()
@@ -712,7 +811,17 @@ class PaperTradingEngine:
             trade.exit_timestamp = exec_time
             trade.update_excursion(exit_exec)
 
-            # Calculate return percentage against exited invested capital (or full invested capital once closed)
+            # Merge any new indicator / custom fields from exit signal if present
+            if signal is not None:
+                if signal.indicator_values:
+                    merged_ind = dict(trade.indicator_values or {})
+                    merged_ind["exit_signal_indicators"] = signal.indicator_values
+                    trade.indicator_values = merged_ind
+                if signal.custom_parameters:
+                    merged_cust = dict(trade.custom_parameters or {})
+                    merged_cust["exit_custom_parameters"] = signal.custom_parameters
+                    trade.custom_parameters = merged_cust
+
             exited_capital_basis = q8(
                 trade.invested_capital * (new_exit_qty / trade.entry_quantity)
             )
@@ -738,6 +847,11 @@ class PaperTradingEngine:
                 action=action,
                 price=q8(exit_price),
                 execution_price=exit_exec,
+                price_source_field=price_source_field,
+                execution_policy=execution_policy,
+                signal_price=q8(signal_price_val) if signal_price_val is not None else None,
+                candle_close_price=q8(candle_close_val) if candle_close_val is not None else None,
+                strategy_fill_price=q8(strategy_fill_val) if strategy_fill_val is not None else None,
                 quantity=q_exit,
                 fees=slice_exit_fee,
                 slippage_cost=slice_slippage,
@@ -745,6 +859,7 @@ class PaperTradingEngine:
                 net_pnl=slice_net,
                 invested_capital_delta=-invested_released,
                 notes=comments or f"{exec_type} via {exit_reason}",
+                tradingview_timestamp=actual_tv_ts,
                 executed_at=exec_time,
             )
 
@@ -762,7 +877,7 @@ class PaperTradingEngine:
             return EngineResult(
                 ok=True,
                 status="PROCESSED",
-                message=f"{exec_type} on {trade.trade_id}: qty {q_exit} @ {exit_exec}, Net P&L {slice_net:+.2f}.",
+                message=f"{exec_type} on {trade.trade_id}: qty {q_exit} @ {exit_exec} ({price_source_field or 'webhook'}), Net P&L {slice_net:+.2f}.",
                 trade=trade,
                 executions=[execution],
                 http_status=200,

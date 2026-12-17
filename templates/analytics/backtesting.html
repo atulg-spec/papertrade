@@ -76,7 +76,7 @@
           </td>
           <td class="font-mono-num">{{ row.basic.total_trades }}</td>
           <td class="font-mono-num">{% if row.basic.win_rate is not None %}{{ row.basic.win_rate|floatformat:1 }}%{% else %}N/A{% endif %}</td>
-          <td class="font-mono-num {% if row.basic.net_profit >= 0 %}pnl-profit{% else %}pnl-loss{% endif %}">{{ row.basic.net_profit|floatformat:2 }}</td>
+          <td class="font-mono-num {% if row.basic.net_profit > 0 %}pnl-profit{% elif row.basic.net_profit < 0 %}pnl-loss{% else %}pnl-neutral{% endif %}">{{ row.basic.net_profit|floatformat:2 }}</td>
           <td class="font-mono-num">{{ row.basic.profit_factor_str }}</td>
           <td class="font-mono-num">{% if row.basic.expectancy_per_trade is not None %}{{ row.basic.expectancy_per_trade|floatformat:2 }}{% else %}N/A{% endif %}</td>
           <td class="font-mono-num">{{ row.advanced.max_drawdown_pct|floatformat:2 }}%</td>
@@ -108,7 +108,7 @@
           <td class="font-mono-num">{{ m.label }}</td>
           <td class="font-mono-num">{{ m.trades }}</td>
           <td class="font-mono-num">{{ m.win_rate }}%</td>
-          <td class="font-mono-num {% if m.net_pnl >= 0 %}pnl-profit{% else %}pnl-loss{% endif %}">{{ m.net_pnl|floatformat:2 }}</td>
+          <td class="font-mono-num {% if m.net_pnl > 0 %}pnl-profit{% elif m.net_pnl < 0 %}pnl-loss{% else %}pnl-neutral{% endif %}">{{ m.net_pnl|floatformat:2 }}</td>
         </tr>
         {% empty %}
         <tr><td colspan="4" class="text-center py-5 text-xs text-[#777777]">No closed trades yet.</td></tr>
@@ -175,7 +175,7 @@ document.addEventListener('DOMContentLoaded', () => {
         datasets: [{
           label: 'Net P&L',
           data: netTotals,
-          backgroundColor: netTotals.map(v => v >= 0 ? '#111111' : '#999999'),
+          backgroundColor: netTotals.map(v => v > 0 ? '#16A34A' : (v < 0 ? '#DC2626' : '#737373')),
           borderRadius: 2
         }]
       },

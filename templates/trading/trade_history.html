@@ -4,7 +4,7 @@
 <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6 pb-4 border-b border-[#E5E5E5]">
   <div>
     <h1 class="text-xl font-semibold tracking-tight">Trade History</h1>
-    <p class="text-xs text-[#777777] mt-1">Complete paper execution ledger ({{ total_count }} matching records).</p>
+    <p class="text-xs text-[#737373] mt-1">Complete paper execution ledger ({{ total_count }} matching records).</p>
   </div>
   <a href="{% url 'trading:export_csv' %}?{{ request.GET.urlencode }}" class="btn-primary">
     <i data-lucide="download" class="w-3.5 h-3.5"></i>
@@ -15,11 +15,11 @@
 <form method="get" class="card p-4 mb-6 bg-[#F7F7F7] space-y-3">
   <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
     <div class="col-span-2 sm:col-span-2">
-      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Search Symbol / ID</label>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#737373] mb-1">Search Symbol / ID</label>
       <input type="text" name="q" value="{{ filters.q }}" placeholder="BTCUSDT, TRD-...">
     </div>
     <div>
-      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Strategy</label>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#737373] mb-1">Strategy</label>
       <select name="strategy">
         <option value="">All</option>
         {% for s in strategies %}
@@ -28,7 +28,7 @@
       </select>
     </div>
     <div>
-      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Exchange</label>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#737373] mb-1">Exchange</label>
       <select name="exchange">
         <option value="">All</option>
         {% for ex in exchanges %}
@@ -37,7 +37,7 @@
       </select>
     </div>
     <div>
-      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Timeframe</label>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#737373] mb-1">Timeframe</label>
       <select name="timeframe">
         <option value="">All</option>
         {% for tf in timeframes %}
@@ -46,7 +46,7 @@
       </select>
     </div>
     <div>
-      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Direction</label>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#737373] mb-1">Direction</label>
       <select name="direction">
         <option value="">All</option>
         <option value="LONG" {% if filters.direction == 'LONG' %}selected{% endif %}>LONG</option>
@@ -54,7 +54,7 @@
       </select>
     </div>
     <div>
-      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Status</label>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#737373] mb-1">Status</label>
       <select name="status">
         <option value="">All</option>
         <option value="OPEN" {% if filters.status == 'OPEN' %}selected{% endif %}>OPEN</option>
@@ -63,7 +63,7 @@
       </select>
     </div>
     <div>
-      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Outcome</label>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#737373] mb-1">Outcome</label>
       <select name="outcome">
         <option value="">All</option>
         <option value="WIN" {% if filters.outcome == 'WIN' %}selected{% endif %}>Profitable</option>
@@ -72,7 +72,7 @@
       </select>
     </div>
     <div>
-      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Date Range</label>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#737373] mb-1">Date Range</label>
       <select name="date_range" data-date-range-select="trades-custom-dates">
         <option value="all" {% if filters.date_range == 'all' %}selected{% endif %}>All Time</option>
         <option value="today" {% if filters.date_range == 'today' %}selected{% endif %}>Today</option>
@@ -83,7 +83,7 @@
       </select>
     </div>
     <div>
-      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Sort By</label>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#737373] mb-1">Sort By</label>
       <select name="sort">
         <option value="-entry_timestamp" {% if filters.sort == '-entry_timestamp' %}selected{% endif %}>Entry Date (Newest)</option>
         <option value="entry_timestamp" {% if filters.sort == 'entry_timestamp' %}selected{% endif %}>Entry Date (Oldest)</option>
@@ -102,11 +102,11 @@
   </div>
   <div id="trades-custom-dates" class="hidden gap-3 pt-3 border-t border-[#E5E5E5]">
     <div class="w-44">
-      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Start Date</label>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#737373] mb-1">Start Date</label>
       <input type="date" name="start_date" value="{{ filters.start_date }}">
     </div>
     <div class="w-44">
-      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">End Date</label>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#737373] mb-1">End Date</label>
       <input type="date" name="end_date" value="{{ filters.end_date }}">
     </div>
   </div>
@@ -138,7 +138,7 @@
           <td class="text-xs">{{ t.strategy_id_snapshot }}</td>
           <td>
             <div class="font-medium">{{ t.symbol }}</div>
-            <div class="text-[11px] text-[#777777]">{{ t.exchange }} · {{ t.timeframe }}</div>
+            <div class="text-[11px] text-[#737373]">{{ t.exchange }} · {{ t.timeframe }}</div>
           </td>
           <td>{% if t.direction == 'LONG' %}<span class="badge-buy">LONG</span>{% else %}<span class="badge-sell">SHORT</span>{% endif %}</td>
           <td class="font-mono-num text-xs">
@@ -152,24 +152,38 @@
             {% else %}—{% endif %}
           </td>
           <td class="font-mono-num">{{ t.entry_quantity|floatformat:4 }}</td>
-          <td class="font-mono-num text-xs text-[#777777]">{{ t.total_fees|floatformat:2 }}</td>
+          <td class="font-mono-num text-xs text-[#737373]">{{ t.total_fees|floatformat:2 }}</td>
           <td class="font-mono-num">
             {% if t.status == 'CLOSED' or t.status == 'PARTIALLY_CLOSED' %}
               {% if t.net_pnl > 0 %}
-              <span class="pnl-profit">↗ +{{ t.net_pnl|floatformat:2 }}</span>
+              <span class="pnl-profit">+{{ t.net_pnl|floatformat:2 }}</span>
               {% elif t.net_pnl < 0 %}
-              <span class="pnl-loss">↘ {{ t.net_pnl|floatformat:2 }}</span>
+              <span class="pnl-loss">{{ t.net_pnl|floatformat:2 }}</span>
               {% else %}
-              <span>0.00</span>
+              <span class="pnl-neutral">0.00</span>
               {% endif %}
             {% else %}—{% endif %}
           </td>
-          <td class="font-mono-num text-xs">{% if t.status == 'CLOSED' or t.status == 'PARTIALLY_CLOSED' %}{{ t.pnl_percentage|floatformat:2 }}%{% else %}—{% endif %}</td>
+          <td class="font-mono-num text-xs">
+            {% if t.status == 'CLOSED' or t.status == 'PARTIALLY_CLOSED' %}
+              <span class="{% if t.pnl_percentage > 0 %}pnl-profit{% elif t.pnl_percentage < 0 %}pnl-loss{% else %}pnl-neutral{% endif %}">
+                {% if t.pnl_percentage > 0 %}+{% endif %}{{ t.pnl_percentage|floatformat:2 }}%
+              </span>
+            {% else %}—{% endif %}
+          </td>
           <td class="font-mono-num text-xs text-[#555555]">{{ t.holding_duration_display }}</td>
-          <td><span class="badge-neutral">{{ t.status }}</span></td>
+          <td>
+            {% if t.status == 'OPEN' %}
+            <span class="badge-open">OPEN</span>
+            {% elif t.status == 'PARTIALLY_CLOSED' %}
+            <span class="badge-pending">PARTIAL</span>
+            {% else %}
+            <span class="badge-closed">{{ t.status }}</span>
+            {% endif %}
+          </td>
         </tr>
         {% empty %}
-        <tr><td colspan="12" class="text-center py-8 text-xs text-[#777777]">No trades match these criteria.</td></tr>
+        <tr><td colspan="12" class="text-center py-8 text-xs text-[#737373]">No trades match these criteria.</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -177,7 +191,7 @@
 
   {% if page_obj.paginator.num_pages > 1 %}
   <div class="px-5 py-3 border-t border-[#E5E5E5] flex items-center justify-between text-xs">
-    <span class="text-[#777777]">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    <span class="text-[#737373]">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
     <div class="flex gap-2">
       {% if page_obj.has_previous %}
       <a href="?page={{ page_obj.previous_page_number }}&q={{ filters.q }}&strategy={{ filters.strategy }}&status={{ filters.status }}&sort={{ filters.sort }}" class="btn-secondary py-1 px-2.5">Previous</a>

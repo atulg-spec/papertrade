@@ -11,6 +11,25 @@ def generate_webhook_secret() -> str:
     return secrets.token_urlsafe(32)
 
 
+def default_entry_priority() -> list[str]:
+    return ["strategy_order_price", "execution_price", "entry_price", "order_price", "price"]
+
+
+def default_exit_priority() -> list[str]:
+    return ["strategy_order_price", "execution_price", "exit_price", "order_price", "price"]
+
+
+def default_permitted_price_sources() -> list[str]:
+    return [
+        "strategy_order_price",
+        "execution_price",
+        "entry_price",
+        "exit_price",
+        "order_price",
+        "price",
+    ]
+
+
 class User(AbstractUser):
     """Custom platform user with display timezone and currency preferences."""
 
@@ -78,12 +97,32 @@ class Portfolio(models.Model):
 
 
 class TradingConfiguration(models.Model):
-    """Portfolio-level paper trading, risk limits, and webhook security settings."""
+    """Portfolio-level paper trading, risk limits, execution policy, and TradingView data settings."""
 
     POSITION_SIZING_CHOICES = [
         ("FIXED_QUANTITY", "Fixed Quantity"),
         ("FIXED_CAPITAL", "Fixed Capital Allocation"),
         ("PERCENT_CAPITAL", "Percentage of Equity"),
+    ]
+    EXECUTION_POLICY_CHOICES = [
+        ("STRATEGY_FILL_PRICE", "Strategy Fill Price (strategy.order.price / order_price)"),
+        ("EXPLICIT_EXECUTION_PRICE", "Explicit Execution Price (execution_price / entry_price / exit_price)"),
+        ("CANDLE_CLOSE", "Candle Close Simulation (close / close_price)"),
+        ("CUSTOM_PRIORITY", "Custom Priority Order"),
+    ]
+    QUANTITY_SOURCE_CHOICES = [
+        ("PAYLOAD_THEN_STRATEGY", "TradingView Payload, else Strategy Sizing Rule"),
+        ("PAYLOAD_ONLY", "TradingView Payload Required (no strategy sizing fallback)"),
+        ("STRATEGY_ONLY", "Always Use Strategy Sizing Rule"),
+    ]
+    TIMESTAMP_SOURCE_CHOICES = [
+        ("TV_SIGNAL_THEN_BAR", "TradingView Signal Timestamp, else Bar Timestamp (fallback receipt)"),
+        ("TV_REQUIRED", "Require TradingView Event Timestamp"),
+        ("SERVER_RECEIPT", "Server Receipt Timestamp"),
+    ]
+    MISSING_PRICE_BEHAVIOR_CHOICES = [
+        ("FLAG_FOR_REVIEW", "Flag Signal as Requires Review"),
+        ("REJECT", "Reject Signal Immediately"),
     ]
 
     portfolio = models.OneToOneField(
@@ -94,8 +133,44 @@ class TradingConfiguration(models.Model):
     )
     require_webhook_secret = models.BooleanField(default=True)
     auto_create_strategy = models.BooleanField(default=False)
-    allow_fallback_price = models.BooleanField(default=True)
+    allow_fallback_price = models.BooleanField(
+        default=False,
+        help_text="Deprecated: TradingView payloads must supply execution prices directly.",
+    )
     auto_trigger_sl_tp = models.BooleanField(default=True)
+
+    # TradingView Data & Execution Policies
+    entry_price_policy = models.CharField(
+        max_length=32, choices=EXECUTION_POLICY_CHOICES, default="CUSTOM_PRIORITY"
+    )
+    exit_price_policy = models.CharField(
+        max_length=32, choices=EXECUTION_POLICY_CHOICES, default="CUSTOM_PRIORITY"
+    )
+    entry_price_priority = models.JSONField(default=default_entry_priority)
+    exit_price_priority = models.JSONField(default=default_exit_priority)
+    permitted_price_sources = models.JSONField(default=default_permitted_price_sources)
+    allow_candle_close_execution = models.BooleanField(
+        default=False,
+        help_text="Allow candle close price to simulate execution when policy permits.",
+    )
+    quantity_source = models.CharField(
+        max_length=32, choices=QUANTITY_SOURCE_CHOICES, default="PAYLOAD_THEN_STRATEGY"
+    )
+    timestamp_source = models.CharField(
+        max_length=32, choices=TIMESTAMP_SOURCE_CHOICES, default="TV_SIGNAL_THEN_BAR"
+    )
+    custom_field_mapping = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Optional JSON map of custom incoming keys to canonical TradingView fields.",
+    )
+    missing_price_behavior = models.CharField(
+        max_length=24, choices=MISSING_PRICE_BEHAVIOR_CHOICES, default="FLAG_FOR_REVIEW"
+    )
+    stale_price_minutes = models.PositiveIntegerField(
+        default=60,
+        help_text="Mark latest webhook price as stale after this many minutes without an update.",
+    )
 
     default_position_sizing = models.CharField(
         max_length=24, choices=POSITION_SIZING_CHOICES, default="FIXED_CAPITAL"
