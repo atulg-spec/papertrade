@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+{% block title %}{{ trade.trade_id }} — PaperLab{% endblock %}
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6 pb-4 border-b border-[#E5E5E5]">
+  <div>
+    <div class="flex items-center gap-2.5">
+      <h1 class="text-xl font-semibold tracking-tight font-mono-num">{{ trade.trade_id }}</h1>
+      {% if trade.direction == 'LONG' %}<span class="badge-buy">LONG</span>{% else %}<span class="badge-sell">SHORT</span>{% endif %}
+      <span class="badge-neutral">{{ trade.status }}</span>
+    </div>
+    <p class="text-xs text-[#777777] mt-1">{{ trade.strategy_id_snapshot }} · {{ trade.exchange }}:{{ trade.symbol }} ({{ trade.timeframe }})</p>
+  </div>
+  <a href="{% url 'trading:trade_history' %}" class="btn-secondary">Back to Trade History</a>
+</div>
+
+<div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 mb-6">
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Gross P&amp;L</div>
+    <div class="text-base font-semibold font-mono-num mt-1">{% if trade.gross_pnl > 0 %}+{% endif %}{{ trade.gross_pnl|floatformat:2 }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Total Fees</div>
+    <div class="text-base font-semibold font-mono-num mt-1">{{ trade.total_fees|floatformat:4 }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Slippage Cost</div>
+    <div class="text-base font-semibold font-mono-num mt-1">{{ trade.total_slippage_cost|floatformat:4 }}</div>
+  </div>
+  <div class="card p-4 bg-[#111111] text-white border-[#111111]">
+    <div class="text-[10px] uppercase tracking-wider text-[#AAAAAA]">Net P&amp;L</div>
+    <div class="text-base font-semibold font-mono-num mt-1">{% if trade.net_pnl > 0 %}+{% endif %}{{ trade.net_pnl|floatformat:2 }} ({{ trade.pnl_percentage|floatformat:2 }}%)</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">MFE / MAE</div>
+    <div class="text-sm font-mono-num mt-1">+{{ trade.mfe|floatformat:2 }} / {{ trade.mae|floatformat:2 }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Duration</div>
+    <div class="text-base font-semibold font-mono-num mt-1">{{ trade.holding_duration_display }}</div>
+  </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+  <div class="card p-5">
+    <h2 class="text-sm font-semibold mb-3 pb-2 border-b border-[#E5E5E5]">Entry Details</h2>
+    <dl class="space-y-2 text-xs">
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Signal Price / Exec Price</dt><dd class="font-mono-num">{{ trade.entry_price|floatformat:4 }} / {{ trade.entry_execution_price|floatformat:4 }}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Entry Quantity / Remaining</dt><dd class="font-mono-num">{{ trade.entry_quantity|floatformat:6 }} / {{ trade.remaining_quantity|floatformat:6 }}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Invested Capital (Margin {{ trade.margin_pct_used|floatformat:0 }}%)</dt><dd class="font-mono-num">{{ trade.invested_capital|floatformat:2 }}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Position Notional Value</dt><dd class="font-mono-num">{{ trade.position_value|floatformat:2 }}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Entry Fees / Slippage</dt><dd class="font-mono-num">{{ trade.entry_fees|floatformat:4 }} / {{ trade.entry_slippage|floatformat:4 }}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Initial SL / TP</dt><dd class="font-mono-num">{% if trade.initial_stop_loss %}{{ trade.initial_stop_loss|floatformat:4 }}{% else %}—{% endif %} / {% if trade.initial_take_profit %}{{ trade.initial_take_profit|floatformat:4 }}{% else %}—{% endif %}</dd></div>
+      <div class="flex justify-between py-1"><dt class="text-[#777777]">Entry Time (TV / Server)</dt><dd class="font-mono-num">{{ trade.entry_timestamp|date:"Y-m-d H:i:s" }}</dd></div>
+    </dl>
+  </div>
+
+  <div class="card p-5">
+    <h2 class="text-sm font-semibold mb-3 pb-2 border-b border-[#E5E5E5]">Exit &amp; Excursion Details</h2>
+    <dl class="space-y-2 text-xs">
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Avg Exit Price / Exec Price</dt><dd class="font-mono-num">{% if trade.exit_price %}{{ trade.exit_price|floatformat:4 }} / {{ trade.exit_execution_price|floatformat:4 }}{% else %}—{% endif %}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Exited Quantity</dt><dd class="font-mono-num">{{ trade.exit_quantity|floatformat:6 }}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Exit Fees / Slippage</dt><dd class="font-mono-num">{{ trade.exit_fees|floatformat:4 }} / {{ trade.exit_slippage|floatformat:4 }}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Exit Reason / Signal</dt><dd>{{ trade.exit_reason|default:"—" }} {% if trade.exit_signal_type %}({{ trade.exit_signal_type }}){% endif %}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Highest / Lowest Seen</dt><dd class="font-mono-num">{{ trade.highest_price_seen|default:"—" }} / {{ trade.lowest_price_seen|default:"—" }}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Return on Invested Capital</dt><dd class="font-mono-num">{{ trade.return_on_invested_capital|floatformat:2 }}%</dd></div>
+      <div class="flex justify-between py-1"><dt class="text-[#777777]">Exit Timestamp</dt><dd class="font-mono-num">{% if trade.exit_timestamp %}{{ trade.exit_timestamp|date:"Y-m-d H:i:s" }}{% else %}Open{% endif %}</dd></div>
+    </dl>
+  </div>
+</div>
+
+<!-- Execution History (including Partial Exits) -->
+<div class="card overflow-hidden mb-6">
+  <div class="px-5 py-3.5 border-b border-[#E5E5E5] font-semibold text-sm">Execution Ledger (Partial &amp; Full Fills)</div>
+  <div class="overflow-x-auto">
+    <table class="w-full table-clean">
+      <thead>
+        <tr>
+          <th>Execution ID</th>
+          <th>Type</th>
+          <th>Action</th>
+          <th>Signal Price</th>
+          <th>Exec Price</th>
+          <th>Quantity</th>
+          <th>Fees</th>
+          <th>Gross P&amp;L</th>
+          <th>Net P&amp;L</th>
+          <th>Timestamp</th>
+          <th>Notes</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ex in executions %}
+        <tr>
+          <td class="font-mono-num text-xs">{{ ex.execution_id }}</td>
+          <td><span class="badge-neutral">{{ ex.execution_type }}</span></td>
+          <td><span class="{% if ex.action == 'BUY' %}badge-buy{% else %}badge-sell{% endif %}">{{ ex.action }}</span></td>
+          <td class="font-mono-num">{{ ex.price|floatformat:4 }}</td>
+          <td class="font-mono-num">{{ ex.execution_price|floatformat:4 }}</td>
+          <td class="font-mono-num">{{ ex.quantity|floatformat:6 }}</td>
+          <td class="font-mono-num">{{ ex.fees|floatformat:4 }}</td>
+          <td class="font-mono-num">{% if ex.execution_type != 'ENTRY' %}{{ ex.gross_pnl|floatformat:2 }}{% else %}—{% endif %}</td>
+          <td class="font-mono-num">{% if ex.execution_type != 'ENTRY' %}{{ ex.net_pnl|floatformat:2 }}{% else %}—{% endif %}</td>
+          <td class="font-mono-num text-xs">{{ ex.executed_at|date:"Y-m-d H:i:s" }}</td>
+          <td class="text-xs text-[#555555]">{{ ex.notes }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Linked Signals & Webhook Logs -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+  <div class="card overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-[#E5E5E5] font-semibold text-sm">Linked TradingView Signals</div>
+    <div class="overflow-x-auto">
+      <table class="w-full table-clean">
+        <thead><tr><th>Signal ID</th><th>Action</th><th>Price</th><th>Status</th><th>Received</th></tr></thead>
+        <tbody>
+          {% for sig in linked_signals %}
+          <tr>
+            <td class="font-mono-num"><a href="{% url 'webhooks:signal_detail' sig.pk %}" class="underline">{{ sig.signal_id|default:sig.id }}</a></td>
+            <td>{{ sig.action }}</td>
+            <td class="font-mono-num">{{ sig.signal_price|default:"—" }}</td>
+            <td><span class="badge-neutral">{{ sig.processing_status }}</span></td>
+            <td class="text-xs text-[#777777]">{{ sig.received_timestamp|date:"M d H:i:s" }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="5" class="text-center py-6 text-xs text-[#777777]">No linked webhook signals (created manually).</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-[#E5E5E5] font-semibold text-sm">Related Webhook HTTP Logs</div>
+    <div class="overflow-x-auto">
+      <table class="w-full table-clean">
+        <thead><tr><th>Log #</th><th>HTTP</th><th>Latency</th><th>Source IP</th><th>Received</th></tr></thead>
+        <tbody>
+          {% for log in webhook_logs %}
+          <tr>
+            <td class="font-mono-num">#{{ log.id }}</td>
+            <td class="font-mono-num">{{ log.http_status }}</td>
+            <td class="font-mono-num">{{ log.processing_time_ms }} ms</td>
+            <td class="font-mono-num text-xs">{{ log.source_ip|default:"—" }}</td>
+            <td class="text-xs text-[#777777]">{{ log.received_at|date:"M d H:i:s" }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="5" class="text-center py-6 text-xs text-[#777777]">No webhook logs recorded.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

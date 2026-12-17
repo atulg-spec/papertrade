@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% block title %}Risk Management — PaperLab{% endblock %}
+{% block content %}
+<div class="mb-6 pb-4 border-b border-[#E5E5E5]">
+  <h1 class="text-xl font-semibold tracking-tight">Risk Management &amp; Guardrails</h1>
+  <p class="text-xs text-[#777777] mt-1">Portfolio exposure tracking and pre-trade limits enforced by the paper trading engine.</p>
+</div>
+
+<!-- Live Risk Cards -->
+<div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Initial Virtual Capital</div>
+    <div class="text-base font-semibold font-mono-num mt-1">{{ risk.initial_capital|floatformat:2 }} {{ portfolio.currency }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Current Virtual Equity</div>
+    <div class="text-base font-semibold font-mono-num mt-1">{{ risk.current_equity|floatformat:2 }} {{ portfolio.currency }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Current Capital Exposure</div>
+    <div class="text-base font-semibold font-mono-num mt-1">{{ risk.current_exposure|floatformat:2 }} ({{ risk.capital_utilization_pct|floatformat:1 }}%)</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Max Historical Exposure</div>
+    <div class="text-base font-semibold font-mono-num mt-1">{{ risk.max_capital_exposure|floatformat:2 }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Max Single Position Size</div>
+    <div class="text-base font-semibold font-mono-num mt-1">{{ risk.max_position_size|floatformat:2 }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Today's Realized P&amp;L / Limit</div>
+    <div class="text-base font-semibold font-mono-num mt-1">{{ risk.today_pnl|floatformat:2 }} / -{{ risk.daily_loss_limit_amount|floatformat:2 }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Open Positions / Limit</div>
+    <div class="text-base font-semibold font-mono-num mt-1">{{ risk.open_positions_count }} / {{ risk.max_open_positions }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Daily Trades / Limit</div>
+    <div class="text-base font-semibold font-mono-num mt-1">{{ risk.daily_trades_count }} / {{ risk.max_daily_trades }}</div>
+  </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+  <div class="lg:col-span-2 card p-6">
+    <h2 class="text-sm font-semibold pb-3 border-b border-[#E5E5E5] mb-4">Configure Portfolio Capital &amp; Risk Limits</h2>
+    <form method="post" class="space-y-4">
+      {% csrf_token %}
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div>
+          <label class="block text-xs font-medium text-[#555555] mb-1">Starting Capital ({{ portfolio.currency }})</label>
+          {{ form.initial_capital }}
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[#555555] mb-1">Default Sizing Method</label>
+          {{ form.default_position_sizing }}
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[#555555] mb-1">Default Capital Allocation</label>
+          {{ form.default_capital_allocation }}
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[#555555] mb-1">Default Quantity</label>
+          {{ form.default_trade_quantity }}
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[#555555] mb-1">Max Risk Per Trade (%)</label>
+          {{ form.max_risk_per_trade_pct }}
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[#555555] mb-1">Max Daily Loss (%)</label>
+          {{ form.max_daily_loss_pct }}
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[#555555] mb-1">Max Open Positions</label>
+          {{ form.max_open_positions }}
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[#555555] mb-1">Max Daily Trades</label>
+          {{ form.max_daily_trades }}
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[#555555] mb-1">Short Collateral Margin (%)</label>
+          {{ form.short_margin_pct }}
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[#555555] mb-1">Default Stop-Loss (%)</label>
+          {{ form.default_stop_loss_pct }}
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[#555555] mb-1">Default Take-Profit (%)</label>
+          {{ form.default_take_profit_pct }}
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[#555555] mb-1">Default Commission (%)</label>
+          {{ form.default_commission_pct }}
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[#555555] mb-1">Default Slippage (%)</label>
+          {{ form.default_slippage_pct }}
+        </div>
+      </div>
+      <div class="pt-3 border-t border-[#E5E5E5] flex items-center justify-between">
+        <span class="text-[11px] text-[#777777]">Short ROI convention: Net P&amp;L ÷ Reserved Short Margin ({{ risk.short_margin_pct|floatformat:0 }}% of entry notional).</span>
+        <button type="submit" class="btn-primary">Save Risk Limits</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-[#E5E5E5] font-semibold text-sm">Recent Risk Rejections</div>
+    <div class="divide-y divide-[#F0F0F0]">
+      {% for sig in rejected_signals %}
+      <div class="p-4 text-xs">
+        <div class="flex items-center justify-between mb-1">
+          <span class="font-mono-num font-semibold">{{ sig.action }} {{ sig.symbol }}</span>
+          <span class="text-[10px] text-[#777777]">{{ sig.received_timestamp|date:"M d H:i" }}</span>
+        </div>
+        <p class="text-[#555555]">{{ sig.error_message }}</p>
+      </div>
+      {% empty %}
+      <div class="p-6 text-center text-xs text-[#777777]">No signals rejected by risk guardrails.</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}

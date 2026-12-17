@@ -1,0 +1,195 @@
+{% extends "base.html" %}
+{% block title %}Strategy Evaluation &amp; Backtesting — PaperLab{% endblock %}
+{% block content %}
+<div class="mb-6 pb-4 border-b border-[#E5E5E5]">
+  <div class="flex items-center gap-2.5">
+    <h1 class="text-xl font-semibold tracking-tight">Strategy Evaluation &amp; Forward Testing</h1>
+    <span class="badge-neutral">Forward-Test Analysis</span>
+  </div>
+  <p class="text-xs text-[#777777] mt-1">
+    Evaluate and compare completed webhook-recorded forward-testing paper trades across strategies.
+  </p>
+</div>
+
+<!-- Explicit Distinction Banner -->
+<div class="card p-4 mb-6 bg-[#F7F7F7] flex items-start gap-3">
+  <i data-lucide="info" class="w-4 h-4 text-[#111111] shrink-0 mt-0.5"></i>
+  <div class="text-xs text-[#555555] leading-relaxed">
+    <span class="font-semibold text-[#111111]">Forward Testing vs Historical Backtesting:</span>
+    Webhook-captured paper trades represent real-time forward tests and are never labeled as historical backtests.
+    Historical OHLCV candle replay is architected as a separate extension module (<code class="font-mono-num">BaseHistoricalCandleBacktester</code>) for future market-data integration.
+  </div>
+</div>
+
+<!-- Strategy Selector -->
+<form method="get" class="card p-4 mb-6">
+  <div class="text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-2">Compare Strategies</div>
+  <div class="flex flex-wrap items-center gap-4">
+    {% for s in evaluation.all_strategies %}
+    <label class="inline-flex items-center gap-2 text-xs cursor-pointer">
+      <input type="checkbox" name="strategies" value="{{ s.strategy_id }}" {% if s.strategy_id in evaluation.selected_ids %}checked{% endif %}>
+      <span class="font-mono-num font-medium">{{ s.strategy_id }}</span>
+      <span class="text-[#777777]">({{ s.name }})</span>
+    </label>
+    {% endfor %}
+    <button type="submit" class="btn-primary ml-auto">Update Comparison</button>
+  </div>
+</form>
+
+<!-- Overlaid Equity Curve & Trade Distribution -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+  <div class="card p-5">
+    <h2 class="text-xs font-semibold uppercase tracking-wider mb-3">Comparative Forward-Test Equity Curves</h2>
+    <div class="h-64"><canvas id="bt-equity-chart"></canvas></div>
+  </div>
+  <div class="card p-5">
+    <h2 class="text-xs font-semibold uppercase tracking-wider mb-3">Strategy Net P&amp;L Comparison</h2>
+    <div class="h-64"><canvas id="bt-bar-chart"></canvas></div>
+  </div>
+</div>
+
+<!-- Comparative Metrics Table -->
+<div class="card overflow-hidden mb-6">
+  <div class="px-5 py-3.5 border-b border-[#E5E5E5] font-semibold text-sm">Strategy Comparison Matrix</div>
+  <div class="overflow-x-auto">
+    <table class="w-full table-clean">
+      <thead>
+        <tr>
+          <th>Strategy</th>
+          <th>Closed Trades</th>
+          <th>Win Rate</th>
+          <th>Net Profit</th>
+          <th>Profit Factor</th>
+          <th>Expectancy</th>
+          <th>Max DD %</th>
+          <th>Sharpe</th>
+          <th>Avg Hold</th>
+          <th>Return %</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in evaluation.comparison_rows %}
+        <tr>
+          <td>
+            <a href="{% url 'strategies:detail' row.strategy.pk %}" class="font-mono-num font-semibold underline">{{ row.strategy.strategy_id }}</a>
+            <div class="text-[11px] text-[#777777]">{{ row.strategy.name }}</div>
+          </td>
+          <td class="font-mono-num">{{ row.basic.total_trades }}</td>
+          <td class="font-mono-num">{% if row.basic.win_rate is not None %}{{ row.basic.win_rate|floatformat:1 }}%{% else %}N/A{% endif %}</td>
+          <td class="font-mono-num {% if row.basic.net_profit >= 0 %}pnl-profit{% else %}pnl-loss{% endif %}">{{ row.basic.net_profit|floatformat:2 }}</td>
+          <td class="font-mono-num">{{ row.basic.profit_factor_str }}</td>
+          <td class="font-mono-num">{% if row.basic.expectancy_per_trade is not None %}{{ row.basic.expectancy_per_trade|floatformat:2 }}{% else %}N/A{% endif %}</td>
+          <td class="font-mono-num">{{ row.advanced.max_drawdown_pct|floatformat:2 }}%</td>
+          <td class="font-mono-num">{% if row.advanced.sharpe_ratio is not None %}{{ row.advanced.sharpe_ratio }}{% else %}—{% endif %}</td>
+          <td class="font-mono-num text-xs">{{ row.advanced.avg_trade_duration }}</td>
+          <td class="font-mono-num">{% if row.advanced.return_on_capital_pct is not None %}{{ row.advanced.return_on_capital_pct|floatformat:2 }}%{% else %}N/A{% endif %}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="10" class="text-center py-8 text-xs text-[#777777]">No strategies available for comparison.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Monthly Breakdown per Selected Strategy -->
+<div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+  {% for row in evaluation.comparison_rows %}
+  <div class="card overflow-hidden">
+    <div class="px-5 py-3 border-b border-[#E5E5E5] flex items-center justify-between">
+      <span class="text-sm font-semibold font-mono-num">{{ row.strategy.strategy_id }}</span>
+      <span class="text-xs text-[#777777]">Monthly Forward-Test Returns</span>
+    </div>
+    <table class="w-full table-clean">
+      <thead><tr><th>Month</th><th>Trades</th><th>Win %</th><th>Net P&amp;L</th></tr></thead>
+      <tbody>
+        {% for m in row.monthly %}
+        <tr>
+          <td class="font-mono-num">{{ m.label }}</td>
+          <td class="font-mono-num">{{ m.trades }}</td>
+          <td class="font-mono-num">{{ m.win_rate }}%</td>
+          <td class="font-mono-num {% if m.net_pnl >= 0 %}pnl-profit{% else %}pnl-loss{% endif %}">{{ m.net_pnl|floatformat:2 }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="4" class="text-center py-5 text-xs text-[#777777]">No closed trades yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endfor %}
+</div>
+
+<script id="bt-equity-data" type="application/json">{{ equity_series_json|safe }}</script>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const el = document.getElementById('bt-equity-data');
+  if (!el || !window.Chart) return;
+  const series = JSON.parse(el.textContent);
+  const shades = ['#111111', '#666666', '#999999', '#CCCCCC'];
+
+  const maxLen = Math.max(1, ...series.map(s => s.points.length));
+  const labels = Array.from({length: maxLen}, (_, i) => i === 0 ? 'Start' : `T${i}`);
+
+  const eqCtx = document.getElementById('bt-equity-chart');
+  if (eqCtx) {
+    new Chart(eqCtx, {
+      type: 'line',
+      data: {
+        labels,
+        datasets: series.map((s, idx) => ({
+          label: s.strategy_id,
+          data: s.points.map(p => p.y),
+          borderColor: shades[idx % shades.length],
+          borderDash: idx % 2 === 1 ? [4, 4] : [],
+          borderWidth: 2,
+          pointRadius: 2,
+          tension: 0.15,
+          fill: false
+        }))
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } } },
+        scales: {
+          x: { grid: { display: false } },
+          y: { grid: { color: '#F0F0F0' } }
+        }
+      }
+    });
+  }
+
+  const barCtx = document.getElementById('bt-bar-chart');
+  if (barCtx) {
+    const netTotals = series.map(s => {
+      const pts = s.points;
+      return pts.length > 1 ? +(pts[pts.length - 1].y - pts[0].y).toFixed(2) : 0;
+    });
+    new Chart(barCtx, {
+      type: 'bar',
+      data: {
+        labels: series.map(s => s.strategy_id),
+        datasets: [{
+          label: 'Net P&L',
+          data: netTotals,
+          backgroundColor: netTotals.map(v => v >= 0 ? '#111111' : '#999999'),
+          borderRadius: 2
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { grid: { display: false } },
+          y: { grid: { color: '#F0F0F0' } }
+        }
+      }
+    });
+  }
+});
+</script>
+{% endblock %}

@@ -1,0 +1,218 @@
+{% extends "base.html" %}
+{% block title %}Webhook Configuration — PaperLab{% endblock %}
+{% block content %}
+<div class="mb-6 pb-4 border-b border-[#E5E5E5]">
+  <h1 class="text-xl font-semibold tracking-tight">Webhook Configuration &amp; Manual Tester</h1>
+  <p class="text-xs text-[#777777] mt-1">Connect TradingView alerts via JSON webhooks and test signal execution directly.</p>
+</div>
+
+<!-- Telemetry Stats -->
+<div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Total Received Alerts</div>
+    <div class="text-lg font-semibold font-mono-num mt-1">{{ total_alerts }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Successful Alerts</div>
+    <div class="text-lg font-semibold font-mono-num mt-1">{{ successful_alerts }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Failed / Rejected</div>
+    <div class="text-lg font-semibold font-mono-num mt-1 text-[#666666]">{{ failed_alerts }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Last Received Alert</div>
+    <div class="text-xs font-mono-num mt-1.5">{% if last_alert %}{{ last_alert.received_at|date:"Y-m-d H:i:s" }} ({{ last_alert.http_status }}){% else %}Never{% endif %}</div>
+  </div>
+</div>
+
+<!-- Endpoint & Secret -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+  <div class="card p-5 space-y-4">
+    <h2 class="text-sm font-semibold pb-2 border-b border-[#E5E5E5]">Endpoint &amp; Authentication</h2>
+    <div>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">TradingView Webhook URL (POST)</label>
+      <div class="flex gap-2">
+        <input id="wh-url-input" type="text" readonly value="{{ webhook_url }}" class="font-mono-num bg-[#F7F7F7]">
+        <button type="button" data-copy-text="{{ webhook_url }}" class="btn-secondary shrink-0">Copy URL</button>
+      </div>
+    </div>
+
+    <div>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Webhook Secret Token</label>
+      <div class="flex gap-2">
+        <input id="wh-secret-display" type="text" readonly value="{{ masked_secret }}" class="font-mono-num bg-[#F7F7F7]">
+        <button type="button" id="btn-reveal-secret" class="btn-secondary shrink-0">Reveal &amp; Copy</button>
+        <form method="post" action="{% url 'webhooks:regenerate_secret' %}" onsubmit="return confirm('Regenerating invalidates your previous TradingView webhook secret. Continue?');">
+          {% csrf_token %}
+          <button type="submit" class="btn-secondary shrink-0">Rotate</button>
+        </form>
+      </div>
+      <p class="text-[11px] text-[#777777] mt-1.5">Pass via <code class="font-mono-num">X-Webhook-Secret</code> header, <code class="font-mono-num">?token=...</code> query parameter, or <code class="font-mono-num">"secret"</code> field in JSON body.</p>
+    </div>
+
+    <div class="pt-2 border-t border-[#E5E5E5]">
+      <div class="text-xs font-semibold mb-2">TradingView Standard Placeholders</div>
+      <div class="grid grid-cols-2 gap-1.5 text-[11px] font-mono-num text-[#555555]">
+        <div><span class="text-[#111111]">{% verbatim %}{{ticker}}{% endverbatim %}</span> → symbol</div>
+        <div><span class="text-[#111111]">{% verbatim %}{{exchange}}{% endverbatim %}</span> → exchange</div>
+        <div><span class="text-[#111111]">{% verbatim %}{{close}}{% endverbatim %}</span> → execution price</div>
+        <div><span class="text-[#111111]">{% verbatim %}{{interval}}{% endverbatim %}</span> → timeframe</div>
+        <div><span class="text-[#111111]">{% verbatim %}{{timenow}}{% endverbatim %}</span> → ISO timestamp</div>
+        <div><span class="text-[#111111]">{% verbatim %}{{strategy.order.action}}{% endverbatim %}</span> → BUY/SELL</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manual Webhook Tester -->
+  <div class="card p-5 space-y-4">
+    <div class="flex items-center justify-between pb-2 border-b border-[#E5E5E5]">
+      <h2 class="text-sm font-semibold">Manual Webhook Testing Tool</h2>
+      <div class="flex gap-1.5">
+        <button type="button" onclick="loadSample('buy')" class="btn-secondary py-1 px-2 text-[11px]">BUY</button>
+        <button type="button" onclick="loadSample('sell')" class="btn-secondary py-1 px-2 text-[11px]">SELL</button>
+        <button type="button" onclick="loadSample('close')" class="btn-secondary py-1 px-2 text-[11px]">CLOSE</button>
+        <button type="button" onclick="loadSample('short')" class="btn-secondary py-1 px-2 text-[11px]">SHORT</button>
+        <button type="button" onclick="loadSample('cover')" class="btn-secondary py-1 px-2 text-[11px]">COVER</button>
+      </div>
+    </div>
+    <div>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">JSON Payload</label>
+      <textarea id="manual-webhook-json" rows="10" class="font-mono-num text-xs">{{ sample_buy }}</textarea>
+    </div>
+    <div class="flex items-center justify-between">
+      <span class="text-[11px] text-[#777777]">Dispatches through the live webhook parser &amp; paper engine.</span>
+      <button type="button" id="btn-send-manual-webhook" class="btn-primary">Send Test Webhook</button>
+    </div>
+    <div id="manual-webhook-result" class="hidden bg-[#F7F7F7] border border-[#E5E5E5] p-3 rounded-[2px]">
+      <div class="flex items-center justify-between text-xs mb-1.5">
+        <span class="font-semibold">Response</span>
+        <span id="manual-webhook-status" class="font-mono-num badge-neutral"></span>
+      </div>
+      <pre id="manual-webhook-resp-body" class="text-xs font-mono-num overflow-x-auto"></pre>
+    </div>
+  </div>
+</div>
+
+<!-- Sample Payloads & Pine Script Template -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+  <div class="card p-5">
+    <div class="flex items-center justify-between mb-2">
+      <h3 class="text-xs font-semibold uppercase tracking-wider">Sample BUY Payload</h3>
+      <button type="button" data-copy-target="tpl-buy" class="btn-secondary py-1 px-2 text-[11px]">Copy</button>
+    </div>
+    <pre id="tpl-buy" class="bg-[#F7F7F7] border border-[#E5E5E5] p-3 text-[11px] font-mono-num overflow-x-auto">{{ sample_buy }}</pre>
+  </div>
+  <div class="card p-5">
+    <div class="flex items-center justify-between mb-2">
+      <h3 class="text-xs font-semibold uppercase tracking-wider">Sample SELL Payload</h3>
+      <button type="button" data-copy-target="tpl-sell" class="btn-secondary py-1 px-2 text-[11px]">Copy</button>
+    </div>
+    <pre id="tpl-sell" class="bg-[#F7F7F7] border border-[#E5E5E5] p-3 text-[11px] font-mono-num overflow-x-auto">{{ sample_sell }}</pre>
+  </div>
+  <div class="card p-5">
+    <div class="flex items-center justify-between mb-2">
+      <h3 class="text-xs font-semibold uppercase tracking-wider">Sample CLOSE Payload</h3>
+      <button type="button" data-copy-target="tpl-close" class="btn-secondary py-1 px-2 text-[11px]">Copy</button>
+    </div>
+    <pre id="tpl-close" class="bg-[#F7F7F7] border border-[#E5E5E5] p-3 text-[11px] font-mono-num overflow-x-auto">{{ sample_close }}</pre>
+  </div>
+</div>
+
+<div class="card p-5 mb-6">
+  <div class="flex items-center justify-between mb-3 pb-2 border-b border-[#E5E5E5]">
+    <div>
+      <h2 class="text-sm font-semibold">TradingView Pine Script v5 Alert Message Template</h2>
+      <p class="text-[11px] text-[#777777]">Paste into Pine Editor and configure your TradingView Alert message as <code class="font-mono-num">{% verbatim %}{{strategy.order.alert_message}}{% endverbatim %}</code>.</p>
+    </div>
+    <button type="button" data-copy-target="pine-script-code" class="btn-primary py-1.5 px-3 text-xs">Copy Pine Script</button>
+  </div>
+  <pre id="pine-script-code" class="bg-[#F7F7F7] border border-[#E5E5E5] p-4 text-xs font-mono-num overflow-x-auto">{{ pine_script_template }}</pre>
+</div>
+
+<!-- Strategy-Specific Configurations -->
+<div class="card overflow-hidden">
+  <div class="px-5 py-3.5 border-b border-[#E5E5E5] font-semibold text-sm">Strategy-Specific Webhook Identifiers</div>
+  <div class="overflow-x-auto">
+    <table class="w-full table-clean">
+      <thead><tr><th>Strategy ID</th><th>Name</th><th>Exchange</th><th>Timeframe</th><th>Direction</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for s in strategies %}
+        <tr>
+          <td class="font-mono-num font-semibold"><a href="{% url 'strategies:detail' s.pk %}" class="underline">{{ s.strategy_id }}</a></td>
+          <td>{{ s.name }}</td>
+          <td class="font-mono-num">{{ s.exchange_code }}</td>
+          <td class="font-mono-num">{{ s.default_timeframe }}</td>
+          <td><span class="badge-neutral">{{ s.direction }}</span></td>
+          <td><span class="{% if s.status == 'ACTIVE' %}badge-buy{% else %}badge-neutral{% endif %}">{{ s.status }}</span></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="text-center py-6 text-xs text-[#777777]">No strategies created yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<textarea id="tpl-short-hidden" class="hidden">{{ sample_short }}</textarea>
+<textarea id="tpl-cover-hidden" class="hidden">{{ sample_cover }}</textarea>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const SAMPLES = {
+  buy: document.getElementById('tpl-buy').textContent,
+  sell: document.getElementById('tpl-sell').textContent,
+  close: document.getElementById('tpl-close').textContent,
+  short: document.getElementById('tpl-short-hidden').value,
+  cover: document.getElementById('tpl-cover-hidden').value,
+};
+
+function loadSample(kind) {
+  const box = document.getElementById('manual-webhook-json');
+  if (!box || !SAMPLES[kind]) return;
+  try {
+    const obj = JSON.parse(SAMPLES[kind]);
+    obj.signal_id = `${obj.symbol}_${obj.action}_${Date.now()}`;
+    obj.timestamp = new Date().toISOString();
+    box.value = JSON.stringify(obj, null, 2);
+  } catch (e) {
+    box.value = SAMPLES[kind];
+  }
+}
+
+document.getElementById('btn-reveal-secret')?.addEventListener('click', async () => {
+  const resp = await fetch("{% url 'webhooks:reveal_secret' %}", {
+    method: 'POST',
+    headers: { 'X-CSRFToken': getCookie('csrftoken') }
+  });
+  if (!resp.ok) return;
+  const data = await resp.json();
+  const input = document.getElementById('wh-secret-display');
+  input.value = data.secret;
+  try {
+    await navigator.clipboard.writeText(data.secret);
+  } catch (e) {}
+});
+
+document.getElementById('btn-send-manual-webhook')?.addEventListener('click', async () => {
+  const payload = document.getElementById('manual-webhook-json').value;
+  const resultBox = document.getElementById('manual-webhook-result');
+  const statusEl = document.getElementById('manual-webhook-status');
+  const bodyEl = document.getElementById('manual-webhook-resp-body');
+
+  const formData = new FormData();
+  formData.append('payload', payload);
+
+  const resp = await fetch("{% url 'webhooks:manual_test' %}", {
+    method: 'POST',
+    headers: { 'X-CSRFToken': getCookie('csrftoken') },
+    body: formData
+  });
+  const data = await resp.json();
+  resultBox.classList.remove('hidden');
+  statusEl.textContent = `HTTP ${data.http_status}`;
+  bodyEl.textContent = JSON.stringify(data.response, null, 2);
+});
+</script>
+{% endblock %}

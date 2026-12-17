@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block title %}Strategies — PaperLab{% endblock %}
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6 pb-4 border-b border-[#E5E5E5]">
+  <div>
+    <h1 class="text-xl font-semibold tracking-tight">Strategies &amp; Indicators</h1>
+    <p class="text-xs text-[#777777] mt-1">Manage TradingView indicator configurations, sizing rules, fees, and risk limits.</p>
+  </div>
+  <a href="{% url 'strategies:create' %}" class="btn-primary">
+    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+    <span>Create Strategy</span>
+  </a>
+</div>
+
+<form method="get" class="card p-4 mb-6 bg-[#F7F7F7] flex flex-wrap gap-3 items-end">
+  <div class="flex-1 min-w-[200px]">
+    <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Search</label>
+    <input type="text" name="q" value="{{ search }}" placeholder="Search strategy ID, name, or indicator...">
+  </div>
+  <div class="w-40">
+    <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Status</label>
+    <select name="status">
+      <option value="">All Statuses</option>
+      <option value="ACTIVE" {% if status_filter == 'ACTIVE' %}selected{% endif %}>Active</option>
+      <option value="PAUSED" {% if status_filter == 'PAUSED' %}selected{% endif %}>Paused</option>
+      <option value="ARCHIVED" {% if status_filter == 'ARCHIVED' %}selected{% endif %}>Archived</option>
+    </select>
+  </div>
+  <button type="submit" class="btn-primary">Filter</button>
+  <a href="{% url 'strategies:list' %}" class="btn-secondary">Reset</a>
+</form>
+
+<div class="card overflow-hidden">
+  <div class="overflow-x-auto">
+    <table class="w-full table-clean">
+      <thead>
+        <tr>
+          <th>Strategy ID</th>
+          <th>Name &amp; Indicator</th>
+          <th>Exchange / TF</th>
+          <th>Direction</th>
+          <th>Sizing</th>
+          <th>SL / TP</th>
+          <th>Open / Closed</th>
+          <th>Win Rate</th>
+          <th>Net P&amp;L</th>
+          <th>Status</th>
+          <th class="text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in strategy_rows %}
+        {% with s=row.strategy %}
+        <tr>
+          <td class="font-mono-num font-semibold">
+            <a href="{% url 'strategies:detail' s.pk %}" class="underline">{{ s.strategy_id }}</a>
+          </td>
+          <td>
+            <div class="font-medium text-[#111111]">{{ s.name }}</div>
+            <div class="text-[11px] text-[#777777]">{{ s.indicator_name|default:"—" }} · v{{ s.version }}</div>
+          </td>
+          <td class="font-mono-num text-xs">{{ s.exchange_code }} · {{ s.default_timeframe }}</td>
+          <td><span class="badge-neutral">{{ s.direction }}</span></td>
+          <td class="text-xs">
+            <div>{{ s.get_position_sizing_method_display }}</div>
+            <div class="text-[11px] font-mono-num text-[#777777]">
+              {% if s.position_sizing_method == 'FIXED_QUANTITY' %}{{ s.default_trade_quantity|floatformat:4 }} units{% else %}{{ s.default_capital_allocation|floatformat:2 }}{% if s.position_sizing_method == 'PERCENT_CAPITAL' %}%{% endif %}{% endif %}
+            </div>
+          </td>
+          <td class="font-mono-num text-xs">
+            {% if s.stop_loss_pct %}{{ s.stop_loss_pct|floatformat:1 }}%{% else %}—{% endif %} /
+            {% if s.take_profit_pct %}{{ s.take_profit_pct|floatformat:1 }}%{% else %}—{% endif %}
+          </td>
+          <td class="font-mono-num">{{ row.open_count }} / {{ row.closed_count }}</td>
+          <td class="font-mono-num">{% if row.win_rate is not None %}{{ row.win_rate }}%{% else %}—{% endif %}</td>
+          <td class="font-mono-num">
+            {% if row.net_pnl > 0 %}
+            <span class="pnl-profit">↗ +{{ row.net_pnl|floatformat:2 }}</span>
+            {% elif row.net_pnl < 0 %}
+            <span class="pnl-loss">↘ {{ row.net_pnl|floatformat:2 }}</span>
+            {% else %}
+            <span class="text-[#777777]">0.00</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if s.status == 'ACTIVE' %}
+            <span class="badge-buy">ACTIVE</span>
+            {% elif s.status == 'PAUSED' %}
+            <span class="badge-sell">PAUSED</span>
+            {% else %}
+            <span class="badge-neutral">ARCHIVED</span>
+            {% endif %}
+          </td>
+          <td class="text-right whitespace-nowrap space-x-1">
+            <a href="{% url 'strategies:detail' s.pk %}" class="btn-secondary py-1 px-2 text-xs">View</a>
+            <a href="{% url 'strategies:edit' s.pk %}" class="btn-secondary py-1 px-2 text-xs">Edit</a>
+            <form method="post" action="{% url 'strategies:toggle_status' s.pk %}" class="inline">
+              {% csrf_token %}
+              {% if s.status == 'ACTIVE' %}
+              <input type="hidden" name="status" value="PAUSED">
+              <button type="submit" class="btn-secondary py-1 px-2 text-xs">Pause</button>
+              {% else %}
+              <input type="hidden" name="status" value="ACTIVE">
+              <button type="submit" class="btn-secondary py-1 px-2 text-xs">Activate</button>
+              {% endif %}
+            </form>
+          </td>
+        </tr>
+        {% endwith %}
+        {% empty %}
+        <tr>
+          <td colspan="11" class="text-center py-8 text-xs text-[#777777]">No strategies configured yet.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

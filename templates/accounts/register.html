@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Create Account — PaperLab{% endblock %}
+{% block auth_content %}
+<div class="w-full max-w-md bg-white border border-[#E5E5E5] rounded-[3px] p-8">
+  <div class="flex items-center gap-2.5 mb-6">
+    <span class="w-7 h-7 bg-[#111111] text-white flex items-center justify-center text-xs font-bold rounded-[2px]">PL</span>
+    <div>
+      <h1 class="text-base font-semibold tracking-tight text-[#111111]">Create PaperLab Account</h1>
+      <p class="text-[11px] text-[#777777]">Provision your virtual trading laboratory</p>
+    </div>
+  </div>
+
+  <form method="post" class="space-y-4">
+    {% csrf_token %}
+    {% for field in form %}
+    <div>
+      <label class="block text-xs font-medium text-[#555555] mb-1">{{ field.label }}</label>
+      {{ field }}
+      {% if field.errors %}
+      <p class="text-[11px] text-[#111111] mt-1">{{ field.errors|striptags }}</p>
+      {% endif %}
+    </div>
+    {% endfor %}
+    <button type="submit" class="btn-primary w-full py-2.5">Create Workspace</button>
+  </form>
+
+  <div class="mt-6 pt-5 border-t border-[#E5E5E5] flex items-center justify-between text-xs text-[#777777]">
+    <span>Already registered?</span>
+    <a href="{% url 'accounts:login' %}" class="text-[#111111] font-medium underline">Sign In</a>
+  </div>
+</div>
+{% endblock %}

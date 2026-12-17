@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}{{ strategy.strategy_id }} — PaperLab{% endblock %}
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6 pb-4 border-b border-[#E5E5E5]">
+  <div>
+    <div class="flex items-center gap-2.5">
+      <h1 class="text-xl font-semibold tracking-tight">{{ strategy.name }}</h1>
+      <span class="font-mono-num text-xs border border-[#E5E5E5] px-2 py-0.5 bg-[#F7F7F7]">{{ strategy.strategy_id }}</span>
+      {% if strategy.status == 'ACTIVE' %}
+      <span class="badge-buy">ACTIVE</span>
+      {% elif strategy.status == 'PAUSED' %}
+      <span class="badge-sell">PAUSED</span>
+      {% else %}
+      <span class="badge-neutral">ARCHIVED</span>
+      {% endif %}
+    </div>
+    <p class="text-xs text-[#777777] mt-1">{{ strategy.description|default:"No description provided." }}</p>
+  </div>
+  <div class="flex items-center gap-2">
+    <a href="{% url 'strategies:edit' strategy.pk %}" class="btn-secondary">Edit</a>
+    <form method="post" action="{% url 'strategies:delete' strategy.pk %}" onsubmit="return confirm('Delete or archive this strategy?');" class="inline">
+      {% csrf_token %}
+      <button type="submit" class="btn-secondary">Delete / Archive</button>
+    </form>
+  </div>
+</div>
+
+<!-- Metrics Row -->
+<div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 mb-6">
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Closed Trades</div>
+    <div class="text-lg font-semibold font-mono-num mt-1">{{ perf.basic.total_trades }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Win Rate</div>
+    <div class="text-lg font-semibold font-mono-num mt-1">{% if perf.basic.win_rate is not None %}{{ perf.basic.win_rate|floatformat:1 }}%{% else %}N/A{% endif %}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Net Profit</div>
+    <div class="text-lg font-semibold font-mono-num mt-1">{{ perf.basic.net_profit|floatformat:2 }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Profit Factor</div>
+    <div class="text-lg font-semibold font-mono-num mt-1">{{ perf.basic.profit_factor_str }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Max Drawdown</div>
+    <div class="text-lg font-semibold font-mono-num mt-1">{{ perf.advanced.max_drawdown|floatformat:2 }} ({{ perf.advanced.max_drawdown_pct|floatformat:1 }}%)</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Avg Hold</div>
+    <div class="text-lg font-semibold font-mono-num mt-1">{{ perf.advanced.avg_trade_duration }}</div>
+  </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+  <div class="card p-5">
+    <h2 class="text-sm font-semibold mb-3 pb-2 border-b border-[#E5E5E5]">Execution Specification</h2>
+    <dl class="space-y-2 text-xs">
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Indicator</dt><dd class="font-medium">{{ strategy.indicator_name|default:"—" }}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Exchange / Asset</dt><dd class="font-mono-num">{{ strategy.exchange_code }} · {{ strategy.asset_class }}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Timeframe / Direction</dt><dd class="font-mono-num">{{ strategy.default_timeframe }} · {{ strategy.direction }}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Sizing Method</dt><dd>{{ strategy.get_position_sizing_method_display }}</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Commission / Slippage</dt><dd class="font-mono-num">{{ strategy.commission_pct|floatformat:2 }}% / {{ strategy.slippage_pct|floatformat:2 }}%</dd></div>
+      <div class="flex justify-between py-1 border-b border-[#F4F4F4]"><dt class="text-[#777777]">SL / TP</dt><dd class="font-mono-num">{% if strategy.stop_loss_pct %}{{ strategy.stop_loss_pct|floatformat:2 }}%{% else %}—{% endif %} / {% if strategy.take_profit_pct %}{{ strategy.take_profit_pct|floatformat:2 }}%{% else %}—{% endif %}</dd></div>
+      <div class="flex justify-between py-1"><dt class="text-[#777777]">Limits (Open / Daily)</dt><dd class="font-mono-num">{{ strategy.max_open_positions }} / {{ strategy.max_daily_trades }}</dd></div>
+    </dl>
+  </div>
+
+  <div class="lg:col-span-2 card p-5">
+    <div class="flex items-center justify-between mb-3 pb-2 border-b border-[#E5E5E5]">
+      <h2 class="text-sm font-semibold">Strategy Webhook Payload Template</h2>
+      <button type="button" data-copy-target="strat-sample-json" class="btn-secondary py-1 px-2.5 text-xs">Copy JSON</button>
+    </div>
+    <pre id="strat-sample-json" class="bg-[#F7F7F7] border border-[#E5E5E5] p-3 text-xs font-mono-num overflow-x-auto rounded-[2px]">{{ sample_payload }}</pre>
+  </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+  <div class="card overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-[#E5E5E5] font-semibold text-sm">Recent Trades</div>
+    <div class="overflow-x-auto">
+      <table class="w-full table-clean">
+        <thead><tr><th>Trade</th><th>Symbol</th><th>Dir</th><th>Net P&amp;L</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for t in recent_trades %}
+          <tr>
+            <td class="font-mono-num"><a href="{% url 'trading:trade_detail' t.trade_id %}" class="underline">{{ t.trade_id }}</a></td>
+            <td>{{ t.symbol }}</td>
+            <td>{% if t.direction == 'LONG' %}<span class="badge-buy">LONG</span>{% else %}<span class="badge-sell">SHORT</span>{% endif %}</td>
+            <td class="font-mono-num">{{ t.net_pnl|floatformat:2 }}</td>
+            <td><span class="badge-neutral">{{ t.status }}</span></td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="5" class="text-center py-6 text-xs text-[#777777]">No trades yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-[#E5E5E5] font-semibold text-sm">Recent Signals</div>
+    <div class="overflow-x-auto">
+      <table class="w-full table-clean">
+        <thead><tr><th>Signal</th><th>Action</th><th>Symbol</th><th>Status</th><th>Time</th></tr></thead>
+        <tbody>
+          {% for sig in recent_signals %}
+          <tr>
+            <td class="font-mono-num"><a href="{% url 'webhooks:signal_detail' sig.pk %}" class="underline">{{ sig.signal_id|default:sig.id }}</a></td>
+            <td><span class="{% if sig.action == 'BUY' %}badge-buy{% else %}badge-sell{% endif %}">{{ sig.action }}</span></td>
+            <td>{{ sig.symbol }}</td>
+            <td><span class="badge-neutral">{{ sig.processing_status }}</span></td>
+            <td class="text-xs text-[#777777]">{{ sig.received_timestamp|date:"M d, H:i" }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="5" class="text-center py-6 text-xs text-[#777777]">No signals yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

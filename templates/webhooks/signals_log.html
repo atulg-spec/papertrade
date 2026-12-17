@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+{% block title %}Trading Signals — PaperLab{% endblock %}
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6 pb-4 border-b border-[#E5E5E5]">
+  <div>
+    <h1 class="text-xl font-semibold tracking-tight">Trading Signals &amp; Webhook Logs</h1>
+    <p class="text-xs text-[#777777] mt-1">Audit every incoming TradingView alert independently of trade creation.</p>
+  </div>
+  <div class="flex items-center gap-2">
+    <a href="?tab=signals" class="{% if tab != 'logs' %}btn-primary{% else %}btn-secondary{% endif %}">Signals ({{ status_counts.total }})</a>
+    <a href="?tab=logs" class="{% if tab == 'logs' %}btn-primary{% else %}btn-secondary{% endif %}">HTTP Webhook Logs</a>
+  </div>
+</div>
+
+<!-- Signal Status Summary -->
+<div class="grid grid-cols-2 sm:grid-cols-6 gap-3 mb-6">
+  <div class="card p-3.5">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Total Signals</div>
+    <div class="text-base font-semibold font-mono-num mt-1">{{ status_counts.total }}</div>
+  </div>
+  <div class="card p-3.5">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Processed</div>
+    <div class="text-base font-semibold font-mono-num mt-1">{{ status_counts.processed }}</div>
+  </div>
+  <div class="card p-3.5">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Duplicate</div>
+    <div class="text-base font-semibold font-mono-num mt-1">{{ status_counts.duplicate }}</div>
+  </div>
+  <div class="card p-3.5">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Unmatched</div>
+    <div class="text-base font-semibold font-mono-num mt-1">{{ status_counts.unmatched }}</div>
+  </div>
+  <div class="card p-3.5">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Rejected</div>
+    <div class="text-base font-semibold font-mono-num mt-1">{{ status_counts.rejected }}</div>
+  </div>
+  <div class="card p-3.5">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Invalid / Failed</div>
+    <div class="text-base font-semibold font-mono-num mt-1">{{ status_counts.invalid }}</div>
+  </div>
+</div>
+
+{% if tab == 'logs' %}
+<div class="card overflow-hidden">
+  <div class="overflow-x-auto">
+    <table class="w-full table-clean">
+      <thead>
+        <tr>
+          <th>Log ID</th>
+          <th>Method</th>
+          <th>HTTP Status</th>
+          <th>Auth</th>
+          <th>Latency</th>
+          <th>Source IP</th>
+          <th>Linked Signal</th>
+          <th>Error / Outcome</th>
+          <th>Received At</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for log in logs_page_obj %}
+        <tr>
+          <td class="font-mono-num">#{{ log.id }}</td>
+          <td class="font-mono-num text-xs">{{ log.request_method }}</td>
+          <td><span class="{% if log.http_status < 400 %}badge-buy{% else %}badge-sell{% endif %}">{{ log.http_status }}</span></td>
+          <td class="text-xs">{% if log.auth_valid %}Verified{% else %}Failed{% endif %}</td>
+          <td class="font-mono-num text-xs">{{ log.processing_time_ms }} ms</td>
+          <td class="font-mono-num text-xs">{{ log.source_ip|default:"—" }}</td>
+          <td class="font-mono-num text-xs">
+            {% if log.signal %}
+            <a href="{% url 'webhooks:signal_detail' log.signal.pk %}" class="underline">{{ log.signal.signal_id|default:log.signal.id }}</a>
+            {% else %}—{% endif %}
+          </td>
+          <td class="text-xs text-[#555555] max-w-xs truncate">{{ log.error_message|default:"OK" }}</td>
+          <td class="font-mono-num text-xs text-[#777777]">{{ log.received_at|date:"Y-m-d H:i:s" }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="9" class="text-center py-8 text-xs text-[#777777]">No webhook requests logged yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<form method="get" class="card p-4 mb-6 bg-[#F7F7F7] flex flex-wrap gap-3 items-end">
+  <div class="flex-1 min-w-[180px]">
+    <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Search</label>
+    <input type="text" name="q" value="{{ filters.q }}" placeholder="Signal ID, symbol, error...">
+  </div>
+  <div class="w-40">
+    <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Status</label>
+    <select name="status">
+      <option value="">All</option>
+      <option value="PROCESSED" {% if filters.status == 'PROCESSED' %}selected{% endif %}>PROCESSED</option>
+      <option value="DUPLICATE" {% if filters.status == 'DUPLICATE' %}selected{% endif %}>DUPLICATE</option>
+      <option value="UNMATCHED" {% if filters.status == 'UNMATCHED' %}selected{% endif %}>UNMATCHED</option>
+      <option value="REJECTED" {% if filters.status == 'REJECTED' %}selected{% endif %}>REJECTED</option>
+      <option value="INVALID" {% if filters.status == 'INVALID' %}selected{% endif %}>INVALID</option>
+      <option value="FAILED" {% if filters.status == 'FAILED' %}selected{% endif %}>FAILED</option>
+    </select>
+  </div>
+  <div class="w-32">
+    <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Action</label>
+    <select name="action">
+      <option value="">All</option>
+      <option value="BUY" {% if filters.action == 'BUY' %}selected{% endif %}>BUY</option>
+      <option value="SELL" {% if filters.action == 'SELL' %}selected{% endif %}>SELL</option>
+      <option value="CLOSE" {% if filters.action == 'CLOSE' %}selected{% endif %}>CLOSE</option>
+      <option value="SHORT" {% if filters.action == 'SHORT' %}selected{% endif %}>SHORT</option>
+      <option value="COVER" {% if filters.action == 'COVER' %}selected{% endif %}>COVER</option>
+    </select>
+  </div>
+  <div class="w-40">
+    <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Strategy</label>
+    <select name="strategy">
+      <option value="">All</option>
+      {% for s in strategies %}
+      <option value="{{ s.strategy_id }}" {% if filters.strategy == s.strategy_id %}selected{% endif %}>{{ s.strategy_id }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <button type="submit" class="btn-primary">Filter</button>
+  <a href="{% url 'webhooks:signals_log' %}" class="btn-secondary">Reset</a>
+</form>
+
+<div class="card overflow-hidden">
+  <div class="overflow-x-auto">
+    <table class="w-full table-clean">
+      <thead>
+        <tr>
+          <th>Signal ID</th>
+          <th>Strategy</th>
+          <th>Symbol / Exch</th>
+          <th>TF</th>
+          <th>Action</th>
+          <th>Price</th>
+          <th>TV Timestamp</th>
+          <th>Received</th>
+          <th>Status</th>
+          <th>Linked Trade</th>
+          <th>Error / Reason</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for sig in page_obj %}
+        <tr>
+          <td class="font-mono-num font-medium">
+            <a href="{% url 'webhooks:signal_detail' sig.pk %}" class="underline">{{ sig.signal_id|default:sig.id }}</a>
+          </td>
+          <td class="text-xs">{{ sig.strategy_id_raw|default:"—" }}</td>
+          <td>
+            <span class="font-medium">{{ sig.symbol|default:"—" }}</span>
+            <span class="text-[11px] text-[#777777]">{{ sig.exchange }}</span>
+          </td>
+          <td class="font-mono-num text-xs">{{ sig.timeframe|default:"—" }}</td>
+          <td>
+            {% if sig.action == 'BUY' %}<span class="badge-buy">BUY</span>{% else %}<span class="badge-sell">{{ sig.action|default:"—" }}</span>{% endif %}
+          </td>
+          <td class="font-mono-num text-xs">{{ sig.signal_price|default:"Fallback" }}</td>
+          <td class="font-mono-num text-xs text-[#777777]">{{ sig.tradingview_timestamp|date:"M d H:i:s"|default:"—" }}</td>
+          <td class="font-mono-num text-xs text-[#777777]">{{ sig.received_timestamp|date:"M d H:i:s" }}</td>
+          <td><span class="{% if sig.processing_status == 'PROCESSED' %}badge-buy{% else %}badge-neutral{% endif %}">{{ sig.processing_status }}</span></td>
+          <td class="font-mono-num text-xs">
+            {% if sig.linked_trade %}
+            <a href="{% url 'trading:trade_detail' sig.linked_trade.trade_id %}" class="underline">{{ sig.linked_trade.trade_id }}</a>
+            {% else %}—{% endif %}
+          </td>
+          <td class="text-xs text-[#555555] max-w-xs truncate" title="{{ sig.error_message }}">{{ sig.error_message|default:"—" }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="11" class="text-center py-8 text-xs text-[#777777]">No trading signals recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if page_obj.paginator.num_pages > 1 %}
+  <div class="px-5 py-3 border-t border-[#E5E5E5] flex items-center justify-between text-xs">
+    <span class="text-[#777777]">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    <div class="flex gap-2">
+      {% if page_obj.has_previous %}
+      <a href="?page={{ page_obj.previous_page_number }}&status={{ filters.status }}&action={{ filters.action }}&strategy={{ filters.strategy }}&q={{ filters.q }}" class="btn-secondary py-1 px-2.5">Previous</a>
+      {% endif %}
+      {% if page_obj.has_next %}
+      <a href="?page={{ page_obj.next_page_number }}&status={{ filters.status }}&action={{ filters.action }}&strategy={{ filters.strategy }}&q={{ filters.q }}" class="btn-secondary py-1 px-2.5">Next</a>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

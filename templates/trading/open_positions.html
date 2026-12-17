@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+{% block title %}Open Positions — PaperLab{% endblock %}
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6 pb-4 border-b border-[#E5E5E5]">
+  <div>
+    <h1 class="text-xl font-semibold tracking-tight">Open Positions</h1>
+    <p class="text-xs text-[#777777] mt-1">Simulated open exposure marked against latest webhook or manual price snapshots.</p>
+  </div>
+  <div class="text-xs text-[#777777]">
+    Active positions: <span class="font-mono-num font-semibold text-[#111111]">{{ rows|length }}</span>
+  </div>
+</div>
+
+<!-- Realized vs Unrealized Summary Banner -->
+<div class="grid grid-cols-1 sm:grid-cols-4 gap-3 mb-6">
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Realized Net P&amp;L (Closed)</div>
+    <div class="text-lg font-mono-num mt-1 {% if portfolio.realized_pnl >= 0 %}pnl-profit{% else %}pnl-loss{% endif %}">
+      {% if portfolio.realized_pnl > 0 %}+{% endif %}{{ portfolio.realized_pnl|floatformat:2 }} {{ portfolio.currency }}
+    </div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Unrealized P&amp;L (Open)</div>
+    <div class="text-lg font-mono-num mt-1 {% if total_unrealized_pnl >= 0 %}pnl-profit{% else %}pnl-loss{% endif %}">
+      {% if total_unrealized_pnl > 0 %}+{% endif %}{{ total_unrealized_pnl|floatformat:2 }} {{ portfolio.currency }}
+    </div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Invested / Margin Locked</div>
+    <div class="text-lg font-semibold font-mono-num mt-1">{{ total_invested|floatformat:2 }} {{ portfolio.currency }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[10px] uppercase tracking-wider text-[#777777]">Available Virtual Balance</div>
+    <div class="text-lg font-semibold font-mono-num mt-1">{{ portfolio.available_balance|floatformat:2 }} {{ portfolio.currency }}</div>
+  </div>
+</div>
+
+<!-- Latest Price Update Panel -->
+<div class="card p-4 mb-6 bg-[#F7F7F7]">
+  <form method="post" action="{% url 'trading:update_price' %}" class="flex flex-wrap items-end gap-3">
+    {% csrf_token %}
+    <div>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Symbol</label>
+      <input type="text" name="symbol" placeholder="e.g. BTCUSDT" value="{% if distinct_pairs %}{{ distinct_pairs.0.0 }}{% endif %}" class="w-36 uppercase" required>
+    </div>
+    <div>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Exchange</label>
+      <input type="text" name="exchange" placeholder="BINANCE" value="{% if distinct_pairs %}{{ distinct_pairs.0.1 }}{% else %}BINANCE{% endif %}" class="w-32 uppercase" required>
+    </div>
+    <div>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Manual Market Price</label>
+      <input type="number" step="0.00000001" name="price" placeholder="68000.00" class="w-40 font-mono-num" required>
+    </div>
+    <button type="submit" class="btn-primary">Update Price Snapshot</button>
+    <p class="text-[11px] text-[#777777] ml-auto">Updates Unrealized P&amp;L, MFE/MAE, and checks SL/TP triggers if enabled.</p>
+  </form>
+</div>
+
+<!-- Open Positions Table -->
+<div class="card overflow-hidden">
+  <div class="overflow-x-auto">
+    <table class="w-full table-clean">
+      <thead>
+        <tr>
+          <th>Trade ID</th>
+          <th>Strategy</th>
+          <th>Symbol / Exch</th>
+          <th>Dir</th>
+          <th>TF</th>
+          <th>Entry Price</th>
+          <th>Latest Price</th>
+          <th>Qty (Rem)</th>
+          <th>Invested</th>
+          <th>Unrealized P&amp;L</th>
+          <th>SL / TP</th>
+          <th>Duration</th>
+          <th>Status</th>
+          <th class="text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        {% with t=row.trade %}
+        <tr>
+          <td class="font-mono-num font-medium"><a href="{% url 'trading:trade_detail' t.trade_id %}" class="underline">{{ t.trade_id }}</a></td>
+          <td class="text-xs">{{ t.strategy_id_snapshot }}</td>
+          <td>
+            <div class="font-medium">{{ t.symbol }}</div>
+            <div class="text-[11px] text-[#777777]">{{ t.exchange }}</div>
+          </td>
+          <td>
+            {% if t.direction == 'LONG' %}<span class="badge-buy">LONG</span>{% else %}<span class="badge-sell">SHORT</span>{% endif %}
+          </td>
+          <td class="font-mono-num text-xs">{{ t.timeframe }}</td>
+          <td class="font-mono-num">{{ t.entry_execution_price|floatformat:2 }}</td>
+          <td class="font-mono-num">
+            {% if row.latest_price is not None %}{{ row.latest_price|floatformat:2 }}{% else %}<span class="text-[#999999]">No snapshot</span>{% endif %}
+          </td>
+          <td class="font-mono-num">{{ t.remaining_quantity|floatformat:4 }}</td>
+          <td class="font-mono-num">{{ row.remaining_invested|floatformat:2 }}</td>
+          <td class="font-mono-num">
+            {% if row.latest_price is not None %}
+              <div class="{% if row.unrealized_pnl >= 0 %}pnl-profit{% else %}pnl-loss{% endif %}">
+                {% if row.unrealized_pnl > 0 %}↗ +{% elif row.unrealized_pnl < 0 %}↘ {% endif %}{{ row.unrealized_pnl|floatformat:2 }}
+              </div>
+              <div class="text-[11px] text-[#777777]">{{ row.unrealized_pnl_pct|floatformat:2 }}%</div>
+            {% else %}—{% endif %}
+          </td>
+          <td class="font-mono-num text-xs">
+            <div>SL: {% if t.initial_stop_loss %}{{ t.initial_stop_loss|floatformat:2 }}{% else %}—{% endif %}</div>
+            <div>TP: {% if t.initial_take_profit %}{{ t.initial_take_profit|floatformat:2 }}{% else %}—{% endif %}</div>
+          </td>
+          <td class="font-mono-num text-xs text-[#555555]">
+            <div>{{ t.holding_duration_display }}</div>
+            <div class="text-[10px] text-[#999999]">{{ t.entry_timestamp|date:"M d H:i" }}</div>
+          </td>
+          <td><span class="badge-neutral">{{ t.status }}</span></td>
+          <td class="text-right whitespace-nowrap space-x-1">
+            <button type="button" onclick="openCloseModal('{{ t.pk }}', '{{ t.trade_id }}', '{{ t.remaining_quantity }}', '{% if row.latest_price %}{{ row.latest_price }}{% else %}{{ t.entry_price }}{% endif %}')" class="btn-primary py-1 px-2 text-xs">Close</button>
+            <button type="button" onclick="openSltpModal('{{ t.pk }}', '{{ t.trade_id }}', '{{ t.initial_stop_loss|default_if_none:"" }}', '{{ t.initial_take_profit|default_if_none:"" }}')" class="btn-secondary py-1 px-2 text-xs">SL/TP</button>
+          </td>
+        </tr>
+        {% endwith %}
+        {% empty %}
+        <tr>
+          <td colspan="14" class="text-center py-10 text-xs text-[#777777]">No open paper positions. Send a BUY or SHORT webhook alert to open a position.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Manual Close Modal -->
+<div id="close-modal" class="hidden fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+  <div class="bg-white border border-[#111111] rounded-[3px] w-full max-w-md p-6">
+    <div class="flex items-center justify-between pb-3 border-b border-[#E5E5E5] mb-4">
+      <h3 class="text-sm font-semibold">Manual Position Exit — <span id="close-modal-tid" class="font-mono-num"></span></h3>
+      <button type="button" onclick="document.getElementById('close-modal').classList.add('hidden')" class="text-[#777777] hover:text-[#111111]">×</button>
+    </div>
+    <form id="close-modal-form" method="post" action="" class="space-y-4">
+      {% csrf_token %}
+      <div>
+        <label class="block text-xs font-medium text-[#555555] mb-1">Exit Price</label>
+        <input id="close-modal-price" type="number" step="0.00000001" name="exit_price" required>
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-[#555555] mb-1">Quantity (leave full for full close, or lower for partial exit)</label>
+        <input id="close-modal-qty" type="number" step="0.00000001" name="quantity" required>
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-[#555555] mb-1">Notes</label>
+        <input type="text" name="comments" placeholder="Manual position exit">
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="document.getElementById('close-modal').classList.add('hidden')" class="btn-secondary">Cancel</button>
+        <button type="submit" class="btn-primary">Execute Paper Exit</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- SL/TP Modal -->
+<div id="sltp-modal" class="hidden fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+  <div class="bg-white border border-[#111111] rounded-[3px] w-full max-w-sm p-6">
+    <div class="flex items-center justify-between pb-3 border-b border-[#E5E5E5] mb-4">
+      <h3 class="text-sm font-semibold">Edit SL / TP — <span id="sltp-modal-tid" class="font-mono-num"></span></h3>
+      <button type="button" onclick="document.getElementById('sltp-modal').classList.add('hidden')" class="text-[#777777] hover:text-[#111111]">×</button>
+    </div>
+    <form id="sltp-modal-form" method="post" action="" class="space-y-4">
+      {% csrf_token %}
+      <div>
+        <label class="block text-xs font-medium text-[#555555] mb-1">Stop Loss Price</label>
+        <input id="sltp-modal-sl" type="number" step="0.00000001" name="stop_loss" placeholder="Optional">
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-[#555555] mb-1">Take Profit Price</label>
+        <input id="sltp-modal-tp" type="number" step="0.00000001" name="take_profit" placeholder="Optional">
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="document.getElementById('sltp-modal').classList.add('hidden')" class="btn-secondary">Cancel</button>
+        <button type="submit" class="btn-primary">Save Levels</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function openCloseModal(pk, tid, qty, price) {
+  document.getElementById('close-modal-tid').textContent = tid;
+  document.getElementById('close-modal-form').action = `/positions/${pk}/close/`;
+  document.getElementById('close-modal-qty').value = qty;
+  document.getElementById('close-modal-price').value = price;
+  document.getElementById('close-modal').classList.remove('hidden');
+}
+
+function openSltpModal(pk, tid, sl, tp) {
+  document.getElementById('sltp-modal-tid').textContent = tid;
+  document.getElementById('sltp-modal-form').action = `/positions/${pk}/sl-tp/`;
+  document.getElementById('sltp-modal-sl').value = sl;
+  document.getElementById('sltp-modal-tp').value = tp;
+  document.getElementById('sltp-modal').classList.remove('hidden');
+}
+</script>
+{% endblock %}

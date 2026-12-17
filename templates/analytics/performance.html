@@ -1,0 +1,217 @@
+{% extends "base.html" %}
+{% block title %}Performance Analytics — PaperLab{% endblock %}
+{% block content %}
+<div class="mb-6 pb-4 border-b border-[#E5E5E5]">
+  <h1 class="text-xl font-semibold tracking-tight">Performance Analytics</h1>
+  <p class="text-xs text-[#777777] mt-1">Quantitative evaluation of closed paper trades with explicit insufficient-data guards.</p>
+</div>
+
+<!-- Filters -->
+<form method="get" class="card p-4 mb-6 bg-[#F7F7F7]">
+  <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 items-end">
+    <div>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Date Range</label>
+      <select name="date_range" data-date-range-select="perf-custom-dates">
+        <option value="all" {% if filters.date_range == 'all' %}selected{% endif %}>All Time</option>
+        <option value="today" {% if filters.date_range == 'today' %}selected{% endif %}>Today</option>
+        <option value="7d" {% if filters.date_range == '7d' %}selected{% endif %}>Last 7 Days</option>
+        <option value="30d" {% if filters.date_range == '30d' %}selected{% endif %}>Last 30 Days</option>
+        <option value="90d" {% if filters.date_range == '90d' %}selected{% endif %}>Last 90 Days</option>
+        <option value="custom" {% if filters.date_range == 'custom' %}selected{% endif %}>Custom</option>
+      </select>
+    </div>
+    <div>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Strategy</label>
+      <select name="strategy">
+        <option value="">All</option>
+        {% for s in strategies %}<option value="{{ s.strategy_id }}" {% if filters.strategy_id == s.strategy_id %}selected{% endif %}>{{ s.strategy_id }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Symbol</label>
+      <select name="symbol">
+        <option value="">All</option>
+        {% for sym in symbols %}<option value="{{ sym }}" {% if filters.symbol == sym %}selected{% endif %}>{{ sym }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Exchange</label>
+      <select name="exchange">
+        <option value="">All</option>
+        {% for ex in exchanges %}<option value="{{ ex }}" {% if filters.exchange == ex %}selected{% endif %}>{{ ex }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Timeframe</label>
+      <select name="timeframe">
+        <option value="">All</option>
+        {% for tf in timeframes %}<option value="{{ tf }}" {% if filters.timeframe == tf %}selected{% endif %}>{{ tf }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="flex gap-2">
+      <button type="submit" class="btn-primary flex-1">Apply</button>
+      <a href="{% url 'analytics:performance' %}" class="btn-secondary">Reset</a>
+    </div>
+  </div>
+  <div id="perf-custom-dates" class="hidden gap-3 mt-3 pt-3 border-t border-[#E5E5E5]">
+    <div class="w-44"><label class="block text-[10px] uppercase text-[#777777] mb-1">Start</label><input type="date" name="start_date" value="{{ filters.start_date|default:'' }}"></div>
+    <div class="w-44"><label class="block text-[10px] uppercase text-[#777777] mb-1">End</label><input type="date" name="end_date" value="{{ filters.end_date|default:'' }}"></div>
+  </div>
+</form>
+
+<!-- Basic & Advanced Performance -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+  <div class="card p-5">
+    <h2 class="text-sm font-semibold pb-3 border-b border-[#E5E5E5] mb-3">Basic Performance Metrics</h2>
+    <dl class="grid grid-cols-2 gap-x-6 gap-y-2 text-xs">
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Total Closed Trades</dt><dd class="font-mono-num font-semibold">{{ analytics.basic.total_trades }}</dd></div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Profit Factor</dt><dd class="font-mono-num font-semibold">{{ analytics.basic.profit_factor_str }}</dd></div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Winning Trades</dt><dd class="font-mono-num">{{ analytics.basic.winning_trades }}</dd></div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Losing Trades</dt><dd class="font-mono-num text-[#666666]">{{ analytics.basic.losing_trades }}</dd></div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Win Rate</dt><dd class="font-mono-num font-semibold">{% if analytics.basic.win_rate is not None %}{{ analytics.basic.win_rate|floatformat:2 }}%{% else %}Insufficient data{% endif %}</dd></div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Loss Rate</dt><dd class="font-mono-num">{% if analytics.basic.loss_rate is not None %}{{ analytics.basic.loss_rate|floatformat:2 }}%{% else %}Insufficient data{% endif %}</dd></div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Net Profit</dt><dd class="font-mono-num font-semibold">{{ analytics.basic.net_profit|floatformat:2 }}</dd></div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Expectancy / Trade</dt><dd class="font-mono-num font-semibold">{% if analytics.basic.expectancy_per_trade is not None %}{{ analytics.basic.expectancy_per_trade|floatformat:2 }}{% else %}Insufficient data{% endif %}</dd></div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Gross Profit</dt><dd class="font-mono-num">+{{ analytics.basic.gross_profit|floatformat:2 }}</dd></div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Gross Loss</dt><dd class="font-mono-num text-[#666666]">{{ analytics.basic.gross_loss|floatformat:2 }}</dd></div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Average Winning Trade</dt><dd class="font-mono-num">{% if analytics.basic.avg_winning_trade is not None %}+{{ analytics.basic.avg_winning_trade|floatformat:2 }}{% else %}Insufficient data{% endif %}</dd></div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Average Losing Trade</dt><dd class="font-mono-num text-[#666666]">{% if analytics.basic.avg_losing_trade is not None %}{{ analytics.basic.avg_losing_trade|floatformat:2 }}{% else %}Insufficient data{% endif %}</dd></div>
+      <div class="flex justify-between py-1.5"><dt class="text-[#777777]">Largest Winning Trade</dt><dd class="font-mono-num">{% if analytics.basic.largest_winning_trade is not None %}+{{ analytics.basic.largest_winning_trade|floatformat:2 }}{% else %}Insufficient data{% endif %}</dd></div>
+      <div class="flex justify-between py-1.5"><dt class="text-[#777777]">Largest Losing Trade</dt><dd class="font-mono-num text-[#666666]">{% if analytics.basic.largest_losing_trade is not None %}{{ analytics.basic.largest_losing_trade|floatformat:2 }}{% else %}Insufficient data{% endif %}</dd></div>
+    </dl>
+  </div>
+
+  <div class="card p-5">
+    <h2 class="text-sm font-semibold pb-3 border-b border-[#E5E5E5] mb-3">Advanced Risk-Adjusted Metrics</h2>
+    <dl class="space-y-2 text-xs">
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Maximum Drawdown</dt><dd class="font-mono-num font-semibold">{{ analytics.advanced.max_drawdown|floatformat:2 }} ({{ analytics.advanced.max_drawdown_pct|floatformat:2 }}%)</dd></div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Recovery Factor</dt><dd class="font-mono-num">{% if analytics.advanced.recovery_factor is not None %}{{ analytics.advanced.recovery_factor|floatformat:2 }}{% else %}Insufficient data (no drawdown){% endif %}</dd></div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]">
+        <dt class="text-[#777777]">Sharpe Ratio <span class="text-[10px]">({{ analytics.advanced.sharpe_note }})</span></dt>
+        <dd class="font-mono-num font-semibold">{% if analytics.advanced.sharpe_ratio is not None %}{{ analytics.advanced.sharpe_ratio }}{% else %}Insufficient data{% endif %}</dd>
+      </div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]">
+        <dt class="text-[#777777]">Sortino Ratio <span class="text-[10px]">({{ analytics.advanced.sortino_note }})</span></dt>
+        <dd class="font-mono-num font-semibold">{% if analytics.advanced.sortino_ratio is not None %}{{ analytics.advanced.sortino_ratio }}{% else %}Insufficient data{% endif %}</dd>
+      </div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]">
+        <dt class="text-[#777777]">Calmar Ratio <span class="text-[10px]">({{ analytics.advanced.calmar_note }})</span></dt>
+        <dd class="font-mono-num font-semibold">{% if analytics.advanced.calmar_ratio is not None %}{{ analytics.advanced.calmar_ratio }}{% else %}Insufficient data{% endif %}</dd>
+      </div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]">
+        <dt class="text-[#777777]">Avg Risk-Reward Ratio <span class="text-[10px]">({{ analytics.advanced.avg_rr_note }})</span></dt>
+        <dd class="font-mono-num">{% if analytics.advanced.avg_risk_reward_ratio is not None %}{{ analytics.advanced.avg_risk_reward_ratio|floatformat:2 }}{% else %}Insufficient data{% endif %}</dd>
+      </div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Avg Trade Duration</dt><dd class="font-mono-num">{{ analytics.advanced.avg_trade_duration }}</dd></div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Current Streak (Win / Loss)</dt><dd class="font-mono-num">{{ analytics.advanced.current_win_streak }}W / {{ analytics.advanced.current_loss_streak }}L</dd></div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Longest Streak (Win / Loss)</dt><dd class="font-mono-num">{{ analytics.advanced.longest_win_streak }}W / {{ analytics.advanced.longest_loss_streak }}L</dd></div>
+      <div class="flex justify-between py-1.5 border-b border-[#F4F4F4]"><dt class="text-[#777777]">Return on Initial Capital</dt><dd class="font-mono-num font-semibold">{% if analytics.advanced.return_on_capital_pct is not None %}{{ analytics.advanced.return_on_capital_pct|floatformat:2 }}%{% else %}Insufficient data{% endif %}</dd></div>
+      <div class="flex justify-between py-1.5">
+        <dt class="text-[#777777]">Annualized Return <span class="text-[10px]">({{ analytics.advanced.annualized_note }})</span></dt>
+        <dd class="font-mono-num">{% if analytics.advanced.annualized_return_pct is not None %}{{ analytics.advanced.annualized_return_pct }}%{% else %}Insufficient data{% endif %}</dd>
+      </div>
+    </dl>
+  </div>
+</div>
+
+<!-- Breakdown Tables -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+  {% for title, rows in breakdown_list %}
+  {% endfor %}
+  <div class="card overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-[#E5E5E5] font-semibold text-sm">Performance by Strategy</div>
+    <table class="w-full table-clean">
+      <thead><tr><th>Strategy</th><th>Trades</th><th>W / L</th><th>Win %</th><th>PF</th><th>Net P&amp;L</th></tr></thead>
+      <tbody>
+        {% for r in analytics.breakdowns.by_strategy %}
+        <tr><td class="font-medium">{{ r.label }}</td><td class="font-mono-num">{{ r.trades }}</td><td class="font-mono-num">{{ r.wins }} / {{ r.losses }}</td><td class="font-mono-num">{{ r.win_rate }}%</td><td class="font-mono-num">{{ r.profit_factor }}</td><td class="font-mono-num {% if r.net_pnl >= 0 %}pnl-profit{% else %}pnl-loss{% endif %}">{{ r.net_pnl|floatformat:2 }}</td></tr>
+        {% empty %}<tr><td colspan="6" class="text-center py-5 text-xs text-[#777777]">No data.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-[#E5E5E5] font-semibold text-sm">Performance by Symbol</div>
+    <table class="w-full table-clean">
+      <thead><tr><th>Symbol</th><th>Trades</th><th>W / L</th><th>Win %</th><th>PF</th><th>Net P&amp;L</th></tr></thead>
+      <tbody>
+        {% for r in analytics.breakdowns.by_symbol %}
+        <tr><td class="font-medium">{{ r.label }}</td><td class="font-mono-num">{{ r.trades }}</td><td class="font-mono-num">{{ r.wins }} / {{ r.losses }}</td><td class="font-mono-num">{{ r.win_rate }}%</td><td class="font-mono-num">{{ r.profit_factor }}</td><td class="font-mono-num {% if r.net_pnl >= 0 %}pnl-profit{% else %}pnl-loss{% endif %}">{{ r.net_pnl|floatformat:2 }}</td></tr>
+        {% empty %}<tr><td colspan="6" class="text-center py-5 text-xs text-[#777777]">No data.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-[#E5E5E5] font-semibold text-sm">Performance by Timeframe &amp; Direction</div>
+    <table class="w-full table-clean">
+      <thead><tr><th>Timeframe</th><th>Trades</th><th>Win %</th><th>Net P&amp;L</th></tr></thead>
+      <tbody>
+        {% for r in analytics.breakdowns.by_timeframe %}
+        <tr><td class="font-mono-num font-medium">{{ r.label }}</td><td class="font-mono-num">{{ r.trades }}</td><td class="font-mono-num">{{ r.win_rate }}%</td><td class="font-mono-num">{{ r.net_pnl|floatformat:2 }}</td></tr>
+        {% empty %}<tr><td colspan="4" class="text-center py-4 text-xs text-[#777777]">No data.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    <div class="border-t border-[#E5E5E5]">
+      <table class="w-full table-clean">
+        <thead><tr><th>Direction</th><th>Trades</th><th>Win %</th><th>Net P&amp;L</th></tr></thead>
+        <tbody>
+          {% for r in analytics.breakdowns.by_direction %}
+          <tr><td><span class="{% if r.label == 'LONG' %}badge-buy{% else %}badge-sell{% endif %}">{{ r.label }}</span></td><td class="font-mono-num">{{ r.trades }}</td><td class="font-mono-num">{{ r.win_rate }}%</td><td class="font-mono-num">{{ r.net_pnl|floatformat:2 }}</td></tr>
+          {% empty %}<tr><td colspan="4" class="text-center py-4 text-xs text-[#777777]">No data.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-[#E5E5E5] font-semibold text-sm">Monthly &amp; Quarterly Breakdown</div>
+    <table class="w-full table-clean">
+      <thead><tr><th>Period</th><th>Trades</th><th>W / L</th><th>Win %</th><th>Net P&amp;L</th></tr></thead>
+      <tbody>
+        {% for r in analytics.breakdowns.by_monthly %}
+        <tr><td class="font-mono-num font-medium">{{ r.label }}</td><td class="font-mono-num">{{ r.trades }}</td><td class="font-mono-num">{{ r.wins }} / {{ r.losses }}</td><td class="font-mono-num">{{ r.win_rate }}%</td><td class="font-mono-num">{{ r.net_pnl|floatformat:2 }}</td></tr>
+        {% empty %}<tr><td colspan="5" class="text-center py-4 text-xs text-[#777777]">No monthly data.</td></tr>{% endfor %}
+        {% for r in analytics.breakdowns.by_quarterly %}
+        <tr class="bg-[#F7F7F7]"><td class="font-mono-num font-semibold">{{ r.label }}</td><td class="font-mono-num">{{ r.trades }}</td><td class="font-mono-num">{{ r.wins }} / {{ r.losses }}</td><td class="font-mono-num">{{ r.win_rate }}%</td><td class="font-mono-num font-semibold">{{ r.net_pnl|floatformat:2 }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-[#E5E5E5] font-semibold text-sm">Performance by Weekday</div>
+    <table class="w-full table-clean">
+      <thead><tr><th>Weekday</th><th>Trades</th><th>Win %</th><th>Net P&amp;L</th></tr></thead>
+      <tbody>
+        {% for r in analytics.breakdowns.by_weekday %}
+        <tr><td class="font-medium">{{ r.label }}</td><td class="font-mono-num">{{ r.trades }}</td><td class="font-mono-num">{{ r.win_rate }}%</td><td class="font-mono-num">{{ r.net_pnl|floatformat:2 }}</td></tr>
+        {% empty %}<tr><td colspan="4" class="text-center py-5 text-xs text-[#777777]">No data.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-[#E5E5E5] font-semibold text-sm">Performance by Entry Hour</div>
+    <table class="w-full table-clean">
+      <thead><tr><th>Hour</th><th>Trades</th><th>Win %</th><th>Net P&amp;L</th></tr></thead>
+      <tbody>
+        {% for r in analytics.breakdowns.by_hour %}
+        <tr><td class="font-mono-num font-medium">{{ r.label }}</td><td class="font-mono-num">{{ r.trades }}</td><td class="font-mono-num">{{ r.win_rate }}%</td><td class="font-mono-num">{{ r.net_pnl|floatformat:2 }}</td></tr>
+        {% empty %}<tr><td colspan="4" class="text-center py-5 text-xs text-[#777777]">No data.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Formula Reference -->
+<div class="card p-5 bg-[#F7F7F7]">
+  <h2 class="text-xs font-semibold uppercase tracking-wider mb-2">Calculation Methodology</h2>
+  <p class="text-xs text-[#555555] leading-relaxed">
+    Long Gross P&amp;L = (Exit Exec − Entry Exec) × Qty. Short Gross P&amp;L = (Entry Exec − Exit Exec) × Qty.
+    Net P&amp;L = Gross P&amp;L − Entry Fees − Exit Fees. Profit Factor = Gross Profit ÷ |Gross Loss|.
+    Expectancy = Total Net P&amp;L ÷ Closed Trades. Sharpe &amp; Sortino require ≥ 5 active exit days (Rf = 0, √252 annualization).
+    Calmar &amp; Annualized Return require ≥ 30 calendar days of observation.
+  </p>
+</div>
+{% endblock %}

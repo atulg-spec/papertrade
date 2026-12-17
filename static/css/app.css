@@ -1,0 +1,195 @@
+/* PaperLab Monochromatic Design System */
+
+:root {
+  --bg-primary: #FFFFFF;
+  --bg-secondary: #F7F7F7;
+  --text-primary: #111111;
+  --text-secondary: #777777;
+  --border-subtle: #E5E5E5;
+  --surface-dark: #111111;
+}
+
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Uniform minimalist form controls */
+.pl-input,
+input[type="text"],
+input[type="number"],
+input[type="password"],
+input[type="email"],
+input[type="date"],
+select,
+textarea {
+  width: 100%;
+  background-color: #FFFFFF;
+  border: 1px solid #E5E5E5;
+  border-radius: 3px;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  color: #111111;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.pl-input:focus,
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: #111111;
+}
+
+input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  accent-color: #111111;
+}
+
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  background-color: #111111;
+  color: #FFFFFF;
+  border: 1px solid #111111;
+  border-radius: 3px;
+  padding: 0.5rem 0.875rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  transition: background-color 150ms ease, opacity 150ms ease;
+  cursor: pointer;
+}
+
+.btn-primary:hover {
+  background-color: #2A2A2A;
+}
+
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  background-color: #FFFFFF;
+  color: #111111;
+  border: 1px solid #E5E5E5;
+  border-radius: 3px;
+  padding: 0.5rem 0.875rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  transition: border-color 150ms ease, background-color 150ms ease;
+  cursor: pointer;
+}
+
+.btn-secondary:hover {
+  border-color: #111111;
+  background-color: #F7F7F7;
+}
+
+.card {
+  background-color: #FFFFFF;
+  border: 1px solid #E5E5E5;
+  border-radius: 3px;
+}
+
+.badge-buy {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background-color: #111111;
+  color: #FFFFFF;
+  border: 1px solid #111111;
+  border-radius: 2px;
+}
+
+.badge-sell {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background-color: #FFFFFF;
+  color: #111111;
+  border: 1px solid #111111;
+  border-radius: 2px;
+}
+
+.badge-neutral {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  background-color: #F7F7F7;
+  color: #555555;
+  border: 1px solid #E5E5E5;
+  border-radius: 2px;
+}
+
+.badge-dark-outline {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  background-color: #FFFFFF;
+  color: #111111;
+  border: 1px solid #777777;
+  border-radius: 2px;
+}
+
+.pnl-profit {
+  color: #111111;
+  font-weight: 600;
+}
+
+.pnl-loss {
+  color: #666666;
+  font-weight: 500;
+}
+
+.table-clean th {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #777777;
+  border-bottom: 1px solid #E5E5E5;
+  padding: 0.75rem 1rem;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.table-clean td {
+  padding: 0.75rem 1rem;
+  font-size: 0.8125rem;
+  border-bottom: 1px solid #F0F0F0;
+  vertical-align: middle;
+}
+
+.table-clean tbody tr:hover {
+  background-color: #FAFAFA;
+}

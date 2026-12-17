@@ -1,0 +1,394 @@
+{% extends "base.html" %}
+{% block title %}Overview — PaperLab{% endblock %}
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6 pb-4 border-b border-[#E5E5E5]">
+  <div>
+    <h1 class="text-xl font-semibold tracking-tight text-[#111111]">Portfolio Overview</h1>
+    <p class="text-xs text-[#777777] mt-1">Real-time simulated execution analytics computed directly from webhook trades.</p>
+  </div>
+  <div class="flex items-center gap-2">
+    <a href="{% url 'webhooks:config' %}" class="btn-secondary">
+      <i data-lucide="terminal" class="w-3.5 h-3.5"></i>
+      <span>Test Webhook</span>
+    </a>
+    <a href="{% url 'strategies:create' %}" class="btn-primary">
+      <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+      <span>New Strategy</span>
+    </a>
+  </div>
+</div>
+
+<!-- Filter Bar -->
+<form method="get" id="dashboard-filter-form" class="card p-4 mb-6 bg-[#F7F7F7]">
+  <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 items-end">
+    <div>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Date Range</label>
+      <select name="date_range" data-date-range-select="dash-custom-dates">
+        <option value="all" {% if filters.date_range == 'all' %}selected{% endif %}>All Time</option>
+        <option value="today" {% if filters.date_range == 'today' %}selected{% endif %}>Today</option>
+        <option value="7d" {% if filters.date_range == '7d' %}selected{% endif %}>Last 7 Days</option>
+        <option value="30d" {% if filters.date_range == '30d' %}selected{% endif %}>Last 30 Days</option>
+        <option value="90d" {% if filters.date_range == '90d' %}selected{% endif %}>Last 90 Days</option>
+        <option value="custom" {% if filters.date_range == 'custom' %}selected{% endif %}>Custom Range</option>
+      </select>
+    </div>
+    <div>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Strategy</label>
+      <select name="strategy">
+        <option value="">All Strategies</option>
+        {% for s in strategies %}
+        <option value="{{ s.strategy_id }}" {% if filters.strategy_id == s.strategy_id %}selected{% endif %}>{{ s.strategy_id }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Symbol</label>
+      <select name="symbol">
+        <option value="">All Symbols</option>
+        {% for sym in symbols %}
+        <option value="{{ sym }}" {% if filters.symbol == sym %}selected{% endif %}>{{ sym }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Exchange</label>
+      <select name="exchange">
+        <option value="">All Exchanges</option>
+        {% for ex in exchanges %}
+        <option value="{{ ex }}" {% if filters.exchange == ex %}selected{% endif %}>{{ ex }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Timeframe</label>
+      <select name="timeframe">
+        <option value="">All Timeframes</option>
+        {% for tf in timeframes %}
+        <option value="{{ tf }}" {% if filters.timeframe == tf %}selected{% endif %}>{{ tf }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="flex gap-2">
+      <button type="submit" class="btn-primary flex-1">Apply</button>
+      <a href="{% url 'dashboard:overview' %}" class="btn-secondary">Reset</a>
+    </div>
+  </div>
+  <div id="dash-custom-dates" class="hidden gap-3 mt-3 pt-3 border-t border-[#E5E5E5] items-end">
+    <div class="w-44">
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">Start Date</label>
+      <input type="date" name="start_date" value="{{ filters.start_date|default:'' }}">
+    </div>
+    <div class="w-44">
+      <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#777777] mb-1">End Date</label>
+      <input type="date" name="end_date" value="{{ filters.end_date|default:'' }}">
+    </div>
+  </div>
+</form>
+
+<!-- 16 KPI Cards -->
+<div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
+  <div class="card p-4">
+    <div class="text-[11px] uppercase tracking-wider text-[#777777]">Total Capital</div>
+    <div class="text-lg font-semibold font-mono-num mt-1">{{ kpis.total_capital|floatformat:2 }} <span class="text-xs font-normal text-[#777777]">{{ portfolio.currency }}</span></div>
+  </div>
+  <div class="card p-4 bg-[#111111] text-white border-[#111111]">
+    <div class="text-[11px] uppercase tracking-wider text-[#AAAAAA]">Current Portfolio Value</div>
+    <div class="text-lg font-semibold font-mono-num mt-1">{{ kpis.current_portfolio_value|floatformat:2 }} <span class="text-xs font-normal text-[#AAAAAA]">{{ portfolio.currency }}</span></div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[11px] uppercase tracking-wider text-[#777777]">Available Virtual Balance</div>
+    <div class="text-lg font-semibold font-mono-num mt-1">{{ kpis.available_balance|floatformat:2 }} <span class="text-xs font-normal text-[#777777]">{{ portfolio.currency }}</span></div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[11px] uppercase tracking-wider text-[#777777]">Total Net P&amp;L (Realized)</div>
+    <div class="text-lg font-mono-num mt-1 {% if kpis.total_net_pnl >= 0 %}pnl-profit{% else %}pnl-loss{% endif %}">
+      {% if kpis.total_net_pnl > 0 %}+{% endif %}{{ kpis.total_net_pnl|floatformat:2 }}
+      <span class="text-xs font-normal text-[#777777]">{{ portfolio.currency }}</span>
+    </div>
+  </div>
+
+  <div class="card p-4">
+    <div class="text-[11px] uppercase tracking-wider text-[#777777]">Total Trades</div>
+    <div class="text-lg font-semibold font-mono-num mt-1">{{ kpis.total_trades }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[11px] uppercase tracking-wider text-[#777777]">Open Positions</div>
+    <div class="text-lg font-semibold font-mono-num mt-1">{{ kpis.open_positions }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[11px] uppercase tracking-wider text-[#777777]">Closed Positions</div>
+    <div class="text-lg font-semibold font-mono-num mt-1">{{ kpis.closed_positions }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[11px] uppercase tracking-wider text-[#777777]">Win Rate</div>
+    <div class="text-lg font-semibold font-mono-num mt-1">{% if kpis.win_rate is not None %}{{ kpis.win_rate|floatformat:1 }}%{% else %}N/A{% endif %}</div>
+  </div>
+
+  <div class="card p-4">
+    <div class="text-[11px] uppercase tracking-wider text-[#777777]">Winning Trades</div>
+    <div class="text-lg font-semibold font-mono-num mt-1">{{ kpis.winning_trades }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[11px] uppercase tracking-wider text-[#777777]">Losing Trades</div>
+    <div class="text-lg font-semibold font-mono-num mt-1 text-[#666666]">{{ kpis.losing_trades }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[11px] uppercase tracking-wider text-[#777777]">Avg Profit / Trade</div>
+    <div class="text-lg font-semibold font-mono-num mt-1">{% if kpis.avg_profit_per_trade is not None %}+{{ kpis.avg_profit_per_trade|floatformat:2 }}{% else %}N/A{% endif %}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[11px] uppercase tracking-wider text-[#777777]">Avg Loss / Trade</div>
+    <div class="text-lg font-medium font-mono-num mt-1 text-[#666666]">{% if kpis.avg_loss_per_trade is not None %}{{ kpis.avg_loss_per_trade|floatformat:2 }}{% else %}N/A{% endif %}</div>
+  </div>
+
+  <div class="card p-4">
+    <div class="text-[11px] uppercase tracking-wider text-[#777777]">Best Trade</div>
+    <div class="text-lg font-semibold font-mono-num mt-1">{% if kpis.best_trade is not None %}{% if kpis.best_trade > 0 %}+{% endif %}{{ kpis.best_trade|floatformat:2 }}{% else %}N/A{% endif %}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[11px] uppercase tracking-wider text-[#777777]">Worst Trade</div>
+    <div class="text-lg font-medium font-mono-num mt-1 text-[#666666]">{% if kpis.worst_trade is not None %}{{ kpis.worst_trade|floatformat:2 }}{% else %}N/A{% endif %}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[11px] uppercase tracking-wider text-[#777777]">Profit Factor</div>
+    <div class="text-lg font-semibold font-mono-num mt-1">{{ kpis.profit_factor_display }}</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-[11px] uppercase tracking-wider text-[#777777]">Avg Holding Duration</div>
+    <div class="text-lg font-semibold font-mono-num mt-1">{{ kpis.avg_holding_duration }}</div>
+  </div>
+</div>
+
+<!-- 8 Charts Grid -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-6">
+  <div class="card p-5">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-xs font-semibold uppercase tracking-wider text-[#111111]">1. Equity Curve</h2>
+      <span class="text-[11px] text-[#777777]">Closed-trade realization</span>
+    </div>
+    <div class="h-60"><canvas id="chart-equity"></canvas></div>
+  </div>
+  <div class="card p-5">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-xs font-semibold uppercase tracking-wider text-[#111111]">2. Cumulative Returns (%)</h2>
+      <span class="text-[11px] text-[#777777]">Return vs Initial Capital</span>
+    </div>
+    <div class="h-60"><canvas id="chart-cum-returns"></canvas></div>
+  </div>
+  <div class="card p-5">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-xs font-semibold uppercase tracking-wider text-[#111111]">3. Daily P&amp;L</h2>
+      <span class="text-[11px] text-[#777777]">Net P&amp;L by exit day</span>
+    </div>
+    <div class="h-56"><canvas id="chart-daily-pnl"></canvas></div>
+  </div>
+  <div class="card p-5">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-xs font-semibold uppercase tracking-wider text-[#111111]">4. Monthly P&amp;L</h2>
+      <span class="text-[11px] text-[#777777]">Net P&amp;L by month</span>
+    </div>
+    <div class="h-56"><canvas id="chart-monthly-pnl"></canvas></div>
+  </div>
+  <div class="card p-5">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-xs font-semibold uppercase tracking-wider text-[#111111]">5. Win vs Loss Distribution</h2>
+      <span class="text-[11px] text-[#777777]">Closed trade outcomes</span>
+    </div>
+    <div class="h-56"><canvas id="chart-win-loss"></canvas></div>
+  </div>
+  <div class="card p-5">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-xs font-semibold uppercase tracking-wider text-[#111111]">6. Strategy-wise Performance</h2>
+      <span class="text-[11px] text-[#777777]">Net P&amp;L per strategy</span>
+    </div>
+    <div class="h-56"><canvas id="chart-strategy-perf"></canvas></div>
+  </div>
+  <div class="card p-5">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-xs font-semibold uppercase tracking-wider text-[#111111]">7. Symbol-wise Performance</h2>
+      <span class="text-[11px] text-[#777777]">Net P&amp;L per symbol</span>
+    </div>
+    <div class="h-56"><canvas id="chart-symbol-perf"></canvas></div>
+  </div>
+  <div class="card p-5">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-xs font-semibold uppercase tracking-wider text-[#111111]">8. Trade Frequency</h2>
+      <span class="text-[11px] text-[#777777]">Entries per day</span>
+    </div>
+    <div class="h-56"><canvas id="chart-frequency"></canvas></div>
+  </div>
+</div>
+
+<!-- Recent Activity -->
+<div class="card overflow-hidden">
+  <div class="px-5 py-4 border-b border-[#E5E5E5] flex items-center justify-between">
+    <h2 class="text-sm font-semibold">Recent Trades</h2>
+    <a href="{% url 'trading:trade_history' %}" class="text-xs text-[#111111] underline">View all trades</a>
+  </div>
+  <div class="overflow-x-auto">
+    <table class="w-full table-clean">
+      <thead>
+        <tr>
+          <th>Trade ID</th>
+          <th>Strategy</th>
+          <th>Symbol</th>
+          <th>Direction</th>
+          <th>Entry</th>
+          <th>Exit</th>
+          <th>Net P&amp;L</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in recent_trades %}
+        <tr>
+          <td class="font-mono-num"><a href="{% url 'trading:trade_detail' t.trade_id %}" class="underline font-medium">{{ t.trade_id }}</a></td>
+          <td>{{ t.strategy_id_snapshot }}</td>
+          <td class="font-medium">{{ t.symbol }} <span class="text-[11px] text-[#777777]">{{ t.timeframe }}</span></td>
+          <td>
+            {% if t.direction == 'LONG' %}
+            <span class="badge-buy">LONG</span>
+            {% else %}
+            <span class="badge-sell">SHORT</span>
+            {% endif %}
+          </td>
+          <td class="font-mono-num">{{ t.entry_execution_price|floatformat:2 }}</td>
+          <td class="font-mono-num">{% if t.exit_execution_price %}{{ t.exit_execution_price|floatformat:2 }}{% else %}—{% endif %}</td>
+          <td class="font-mono-num">
+            {% if t.status == 'CLOSED' or t.status == 'PARTIALLY_CLOSED' %}
+              {% if t.net_pnl > 0 %}
+              <span class="pnl-profit">↗ +{{ t.net_pnl|floatformat:2 }}</span>
+              {% elif t.net_pnl < 0 %}
+              <span class="pnl-loss">↘ {{ t.net_pnl|floatformat:2 }}</span>
+              {% else %}
+              <span>0.00</span>
+              {% endif %}
+            {% else %}—{% endif %}
+          </td>
+          <td><span class="badge-neutral">{{ t.status }}</span></td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="8" class="text-center py-8 text-xs text-[#777777]">
+            No trades recorded for the selected filters. Send a webhook via <a href="{% url 'webhooks:config' %}" class="underline text-[#111111]">Webhook Settings</a> or load demo data in <a href="{% url 'accounts:settings' %}" class="underline text-[#111111]">General Settings</a>.
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{{ charts|json_script:"dashboard-charts-data" }}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const rawEl = document.getElementById('dashboard-charts-data');
+  if (!rawEl || !window.Chart) return;
+  const chartsData = JSON.parse(rawEl.textContent);
+
+  Chart.defaults.font.family = "'Inter', sans-serif";
+  Chart.defaults.font.size = 11;
+  Chart.defaults.color = '#777777';
+
+  const baseOptions = {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: '#111111',
+        titleColor: '#FFFFFF',
+        bodyColor: '#FFFFFF',
+        cornerRadius: 2,
+        padding: 8,
+      }
+    },
+    scales: {
+      x: { grid: { display: false }, border: { color: '#E5E5E5' } },
+      y: { grid: { color: '#F0F0F0' }, border: { color: '#E5E5E5' } }
+    }
+  };
+
+  function makeLine(id, dataset, label) {
+    const ctx = document.getElementById(id);
+    if (!ctx) return;
+    new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: dataset.labels,
+        datasets: [{
+          label,
+          data: dataset.values,
+          borderColor: '#111111',
+          backgroundColor: 'rgba(17,17,17,0.06)',
+          borderWidth: 1.75,
+          pointRadius: dataset.labels.length > 25 ? 0 : 2.5,
+          pointBackgroundColor: '#111111',
+          fill: true,
+          tension: 0.15
+        }]
+      },
+      options: baseOptions
+    });
+  }
+
+  function makeBar(id, dataset, label, horizontal = false) {
+    const ctx = document.getElementById(id);
+    if (!ctx) return;
+    const colors = dataset.values.map(v => v >= 0 ? '#111111' : '#999999');
+    new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels: dataset.labels,
+        datasets: [{
+          label,
+          data: dataset.values,
+          backgroundColor: colors,
+          borderRadius: 2
+        }]
+      },
+      options: {
+        ...baseOptions,
+        indexAxis: horizontal ? 'y' : 'x'
+      }
+    });
+  }
+
+  makeLine('chart-equity', chartsData.equity_curve, 'Equity');
+  makeLine('chart-cum-returns', chartsData.cumulative_returns, 'Cumulative Return %');
+  makeBar('chart-daily-pnl', chartsData.daily_pnl, 'Daily P&L');
+  makeBar('chart-monthly-pnl', chartsData.monthly_pnl, 'Monthly P&L');
+
+  const wlCtx = document.getElementById('chart-win-loss');
+  if (wlCtx) {
+    new Chart(wlCtx, {
+      type: 'doughnut',
+      data: {
+        labels: chartsData.win_loss.labels,
+        datasets: [{
+          data: chartsData.win_loss.values,
+          backgroundColor: ['#111111', '#999999', '#E5E5E5'],
+          borderColor: '#FFFFFF',
+          borderWidth: 2
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: '64%',
+        plugins: {
+          legend: { position: 'bottom', labels: { boxWidth: 10, color: '#111111' } }
+        }
+      }
+    });
+  }
+
+  makeBar('chart-strategy-perf', chartsData.strategy_perf, 'Net P&L', true);
+  makeBar('chart-symbol-perf', chartsData.symbol_perf, 'Net P&L', true);
+  makeBar('chart-frequency', chartsData.trade_frequency, 'Trades Opened');
+});
+</script>
+{% endblock %}

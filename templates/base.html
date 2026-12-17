@@ -1,0 +1,148 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}PaperLab — Quantitative Paper Trading{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  {% block extra_head %}{% endblock %}
+</head>
+<body class="bg-white text-[#111111] min-h-screen">
+  {% if user.is_authenticated %}
+  <div class="flex min-h-screen">
+    <!-- Desktop Sidebar -->
+    <aside class="hidden lg:flex lg:flex-col lg:w-60 lg:fixed lg:inset-y-0 border-r border-[#E5E5E5] bg-[#FFFFFF]">
+      <div class="h-14 flex items-center justify-between px-5 border-b border-[#E5E5E5]">
+        <a href="{% url 'dashboard:overview' %}" class="flex items-center gap-2.5">
+          <span class="w-6 h-6 bg-[#111111] text-white flex items-center justify-center text-xs font-bold tracking-tight rounded-[2px]">PL</span>
+          <span class="text-sm font-semibold tracking-tight text-[#111111]">PaperLab</span>
+        </a>
+        <span class="text-[10px] uppercase tracking-widest text-[#777777] border border-[#E5E5E5] px-1.5 py-0.5 rounded-[2px]">SIM</span>
+      </div>
+      <div class="flex-1 overflow-y-auto py-4 px-3">
+        {% include "includes/sidebar_nav.html" %}
+      </div>
+      <div class="p-4 border-t border-[#E5E5E5] bg-[#F7F7F7]">
+        <div class="text-[10px] uppercase tracking-wider text-[#777777]">Paper Environment</div>
+        <div class="text-xs text-[#111111] font-medium mt-0.5">No real-money execution</div>
+      </div>
+    </aside>
+
+    <!-- Mobile Sidebar Drawer -->
+    <div id="mobile-sidebar-backdrop" class="hidden fixed inset-0 z-40 bg-black/30 lg:hidden"></div>
+    <aside id="mobile-sidebar-drawer" class="fixed inset-y-0 left-0 z-50 w-64 bg-white border-r border-[#E5E5E5] transform -translate-x-full transition-transform duration-200 lg:hidden flex flex-col">
+      <div class="h-14 flex items-center justify-between px-5 border-b border-[#E5E5E5]">
+        <span class="text-sm font-semibold tracking-tight">PaperLab</span>
+        <button id="mobile-menu-close" type="button" class="p-1 text-[#777777] hover:text-[#111111]">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="flex-1 overflow-y-auto py-4 px-3">
+        {% include "includes/sidebar_nav.html" %}
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="flex-1 lg:pl-60 flex flex-col min-w-0">
+      <!-- Top Bar -->
+      <header class="h-14 sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-[#E5E5E5] px-4 sm:px-6 flex items-center justify-between gap-4">
+        <div class="flex items-center gap-3 min-w-0">
+          <button id="mobile-menu-open" type="button" class="lg:hidden p-1.5 border border-[#E5E5E5] rounded-[2px] text-[#111111]">
+            <i data-lucide="menu" class="w-4 h-4"></i>
+          </button>
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-xs text-[#777777] hidden sm:inline">Portfolio:</span>
+            <span class="text-xs font-semibold text-[#111111] truncate">{{ active_portfolio.name }}</span>
+            <span class="hidden md:inline-block text-[11px] font-mono-num text-[#777777] border-l border-[#E5E5E5] pl-2">
+              Avail: {{ active_portfolio.available_balance|floatformat:2 }} {{ active_portfolio.currency }}
+            </span>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <!-- Webhook Status -->
+          <a href="{% url 'webhooks:config' %}" class="hidden sm:inline-flex items-center gap-2 px-2.5 py-1 border border-[#E5E5E5] rounded-[2px] text-xs hover:border-[#111111] transition-colors">
+            <span class="w-1.5 h-1.5 rounded-full {% if nav_last_webhook %}bg-[#111111]{% else %}bg-[#999999]{% endif %}"></span>
+            <span class="text-[#555555]">Webhook:</span>
+            <span class="font-medium text-[#111111]">
+              {% if nav_last_webhook %}
+                HTTP {{ nav_last_webhook.http_status }} ({{ nav_last_webhook.received_at|timesince }} ago)
+              {% else %}
+                Ready
+              {% endif %}
+            </span>
+          </a>
+
+          <!-- Notifications -->
+          <div class="relative">
+            <button id="notif-toggle-btn" type="button" class="relative p-1.5 border border-[#E5E5E5] rounded-[2px] hover:border-[#111111] transition-colors" title="Webhook & Signal Alerts">
+              <i data-lucide="bell" class="w-4 h-4 text-[#111111]"></i>
+              {% if nav_failed_webhook_count > 0 %}
+              <span class="absolute -top-1 -right-1 w-3.5 h-3.5 bg-[#111111] text-white text-[9px] font-mono-num flex items-center justify-center rounded-full">
+                {{ nav_failed_webhook_count|default:0 }}
+              </span>
+              {% endif %}
+            </button>
+            <div id="notif-popover" class="hidden absolute right-0 mt-2 w-72 bg-white border border-[#111111] rounded-[3px] p-3 z-50">
+              <div class="flex items-center justify-between pb-2 border-b border-[#E5E5E5]">
+                <span class="text-xs font-semibold uppercase tracking-wider">System Status</span>
+                <a href="{% url 'webhooks:signals_log' %}" class="text-[11px] underline text-[#555555]">View Signals</a>
+              </div>
+              <div class="py-2.5 text-xs space-y-1.5 text-[#555555]">
+                <div>Last webhook: {% if nav_last_webhook %}{{ nav_last_webhook.received_at|date:"M d, H:i:s" }} (HTTP {{ nav_last_webhook.http_status }}){% else %}None received yet{% endif %}</div>
+                <div>Failed/Rejected alerts: <span class="font-mono-num font-semibold text-[#111111]">{{ nav_failed_webhook_count }}</span></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- User Profile & Logout -->
+          <div class="flex items-center gap-2 pl-2 border-l border-[#E5E5E5]">
+            <a href="{% url 'accounts:settings' %}" class="flex items-center gap-1.5 text-xs font-medium text-[#111111] hover:underline">
+              <i data-lucide="user" class="w-3.5 h-3.5 text-[#777777]"></i>
+              <span>{{ user.username }}</span>
+            </a>
+            <form method="post" action="{% url 'accounts:logout' %}" class="inline">
+              {% csrf_token %}
+              <button type="submit" class="text-xs text-[#777777] hover:text-[#111111] ml-1 px-1.5 py-1 border border-transparent hover:border-[#E5E5E5] rounded-[2px]" title="Log out">
+                <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+              </button>
+            </form>
+          </div>
+        </div>
+      </header>
+
+      <!-- Flash Messages -->
+      {% if messages %}
+      <div class="px-4 sm:px-8 pt-4 space-y-2">
+        {% for message in messages %}
+        <div class="flex items-center justify-between px-4 py-2.5 border border-[#111111] bg-[#F7F7F7] text-xs text-[#111111] rounded-[2px]">
+          <span>{{ message }}</span>
+          <button type="button" onclick="this.parentElement.remove()" class="text-[#777777] hover:text-[#111111] ml-4">×</button>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      <!-- Main Page Content -->
+      <main class="flex-1 px-4 sm:px-8 py-6 max-w-[1600px] w-full mx-auto">
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+  {% else %}
+  <main class="min-h-screen flex items-center justify-center bg-[#F7F7F7] p-4">
+    {% block auth_content %}{% endblock %}
+  </main>
+  {% endif %}
+
+  <script src="{% static 'js/app.js' %}"></script>
+  {% block extra_js %}{% endblock %}
+</body>
+</html>
